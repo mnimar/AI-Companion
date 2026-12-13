@@ -20,6 +20,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.scores.Team;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
@@ -100,8 +101,20 @@ public final class CompanionMineWorldProbe {
             player = new ServerPlayer(server, server.overworld(), cookie.gameProfile(), cookie.clientInformation());
             var connection = new Connection(PacketFlow.SERVERBOUND); new EmbeddedChannel(connection);
             server.getPlayerList().placeNewPlayer(connection, player, cookie);
-            player.setGameMode(GameType.SURVIVAL); player.setInvulnerable(true); player.setNoGravity(true);
+            player.setGameMode(GameType.SURVIVAL); player.setInvulnerable(true); player.setNoGravity(true); passThrough(player);
         } catch (Exception ex) { crash(server, ex); }
+    }
+
+    /**
+     * The stand-in is put right where Oleg stands every few ticks; two overlapping bodies push each other apart, and the push carried
+     * him off the corner of a stand over a drop (full866 void). A real player does not stand inside him, so the stand-in never pushes.
+     */
+    static void passThrough(ServerPlayer standIn) {
+        var scoreboard = standIn.server.getScoreboard();
+        var team = scoreboard.getPlayerTeam("aicompanion_probe");
+        if (team == null) team = scoreboard.addPlayerTeam("aicompanion_probe");
+        team.setCollisionRule(Team.CollisionRule.NEVER);
+        scoreboard.addPlayerToTeam(standIn.getScoreboardName(), team);
     }
 
     @SubscribeEvent public static void tick(ServerTickEvent.Post event) {
