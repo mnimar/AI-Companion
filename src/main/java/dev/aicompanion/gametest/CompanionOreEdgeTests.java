@@ -6,6 +6,9 @@ import dev.aicompanion.entity.CompanionEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestInfo;
+import net.minecraft.gametest.framework.GameTestListener;
+import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
@@ -45,7 +48,17 @@ public final class CompanionOreEdgeTests {
         double floor = h.absolutePos(new BlockPos(0, TOP, 0)).getY();
         double[] lowest = {companion.getY()};
         int[] ticks = {0};
-        if (playerInHim) CompanionMineWorldProbe.passThrough(owner);
+        if (playerInHim) {
+            CompanionMineWorldProbe.passThrough(owner);
+            // Every mock player is "test-mock-player" and teams go by name (and into the saved world): leave the team on any end.
+            h.testInfo.addListener(new GameTestListener() {
+                private void leave() { var board = owner.server.getScoreboard(); var team = board.getPlayerTeam("aicompanion_probe"); if (team != null) board.removePlayerTeam(team); }
+                @Override public void testStructureLoaded(GameTestInfo info) {}
+                @Override public void testPassed(GameTestInfo info, GameTestRunner runner) { leave(); }
+                @Override public void testFailed(GameTestInfo info, GameTestRunner runner) { leave(); }
+                @Override public void testAddedForRerun(GameTestInfo old, GameTestInfo fresh, GameTestRunner runner) {}
+            });
+        }
         h.onEachTick(() -> {
             lowest[0] = Math.min(lowest[0], companion.getY());
             // As the mine-world probe does: every 10 ticks its stand-in player is put right where Oleg stands.
