@@ -228,7 +228,9 @@ final class CompanionLava {
                 if (plugRank(owner, slot) >= 0 && (best < 0 || plugRank(owner, slot) < plugRank(owner, best))) best = slot;
             if (best < 0 || !level.getBlockState(cell).is(Blocks.WATER) && !level.getBlockState(cell).is(Blocks.LAVA)) continue;
             BlockState state = ((BlockItem) owner.getItem(best).getItem()).getBlock().defaultBlockState();
+            var shut = level.getFluidState(cell);
             if (!level.setBlockAndUpdate(cell, state)) continue;
+            CompanionSeal.lavaShut(owner, level, cell, shut);
             ItemStack used = owner.removeItem(best, 1);
             owner.animateAction(1, cell, used);
             var sound = state.getSoundType(level, cell, owner);
