@@ -46,13 +46,31 @@ final class CompanionWorkItems {
         boolean dear = false;
         ItemStack stone = ItemStack.EMPTY;
         for (ItemStack stack : carriedItems()) {
-            if (stack.is(Items.DIAMOND_PICKAXE) || stack.is(Items.NETHERITE_PICKAXE)) dear = true;
+            if (dear(stack)) dear = true;
             else if (stack.is(Items.STONE_PICKAXE) && usablePickaxe(stack) && !w.owner.carriedForPlayer(stack) && w.handOver.reserved(stack) == 0) stone = stack;
         }
         if (!dear || stone.isEmpty()) return false;
         if (w.owner.getMainHandItem().is(Items.STONE_PICKAXE)) return usablePickaxe(w.owner.getMainHandItem());
         if (w.owner.getOffhandItem() == stone) w.owner.unequipForSupport("offhand");
         return w.owner.equipForWork("minecraft:stone_pickaxe").success() && usablePickaxe(w.owner.getMainHandItem());
+    }
+
+    private static boolean dear(ItemStack stack) { return stack.is(Items.DIAMOND_PICKAXE) || stack.is(Items.NETHERITE_PICKAXE); }
+
+    /** A diamond or netherite pickaxe with him and no stone one: the way out is worth making one for. */
+    boolean onlyDearPickaxe() {
+        return countCarried(Items.STONE_PICKAXE) == 0 && carriedItems().stream().anyMatch(CompanionWorkItems::dear);
+    }
+
+    /** A way out cut through rock is no work for a diamond pickaxe: a stone one, else an iron one, takes its place in his hand. */
+    void spareDearPickaxe(BlockState state) {
+        if (!w.owner.rightToolForBlock() || !dear(w.owner.getMainHandItem())) return;
+        for (var item : List.of(Items.STONE_PICKAXE, Items.IRON_PICKAXE))
+            for (ItemStack stack : carriedItems())
+                if (stack.is(item) && stack.isCorrectToolForDrops(state) && !w.owner.carriedForPlayer(stack) && w.handOver.reserved(stack) == 0) {
+                    w.owner.equipForWork(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).toString());
+                    return;
+                }
     }
 
     boolean prepareMiningTool(BlockState state) {

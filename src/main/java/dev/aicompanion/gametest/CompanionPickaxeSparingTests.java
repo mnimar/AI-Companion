@@ -18,7 +18,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 @GameTestHolder(AICompanionMod.MOD_ID)
 @PrefixGameTestTemplate(false)
 public final class CompanionPickaxeSparingTests {
-    private static final int GROUND = 21, DEPTH = 6, TIMEOUT = 9000;
+    private static final int GROUND = 21, DEPTH = 6, TIMEOUT = 9000, NO_ROOM_WEAR = 8, ABOVE_THE_ORE = 8;
 
     /** The stone pickaxes are gone, stone, sticks and a bench are in the bag: a new stone one is made where he stands. */
     @GameTest(template = "marathon_cave", timeoutTicks = TIMEOUT)
@@ -76,6 +76,85 @@ public final class CompanionPickaxeSparingTests {
             h.assertTrue(!c.isWorking() && !c.isGatheringTask(), "Still climbing: " + c.getLastTaskResult());
             h.assertTrue(CompanionMineArena.rel(h, c.blockPosition()).getY() >= GROUND, "Not up: " + CompanionMineArena.rel(h, c.blockPosition()).toShortString());
         });
+    }
+
+    /**
+     * Live run 26.12: the goal crafted the diamond pickaxe underground, the bench stayed there, and the next step of the mine walked off
+     * without it: with no wood no stone pickaxe could be made again, and 900 blocks went with the diamond one. The kit's bench is taken along.
+     */
+    @GameTest(template = "marathon_cave", timeoutTicks = TIMEOUT)
+    public static void mineTakesTheKitBenchAlongFromUnderground(GameTestHelper h) {
+        CompanionMineArena.mountain(h);
+        CompanionEntity c = CompanionMineArena.rig(h);
+        var stairs = CompanionMineArena.carveMine(h, c, 0);
+        // Above the diamonds: ore takes the diamond one anyway.
+        BlockPos foot = stairs.get(stairs.size() - 1 - ABOVE_THE_ORE), bench = foot.east();
+        deepBag(c);
+        for (int slot = 0; slot < c.getContainerSize(); slot++) if (c.getItem(slot).is(Items.CRAFTING_TABLE)) c.setItem(slot, ItemStack.EMPTY);
+        h.getLevel().setBlock(bench, Blocks.CRAFTING_TABLE.defaultBlockState(), 3);
+        c.mineSite().kitBench(bench);
+        c.teleportTo(foot.getX() + .5, foot.getY(), foot.getZ() + .5);
+        h.assertTrue(c.startWork("dig_for_diamonds", "", 1).success(), "Diamond mine not accepted: " + c.getLastTaskResult());
+        // The one-wide stand may have no cell for the bench: a block or two of the diamond one there, not the whole mine.
+        h.onEachTick(() -> h.assertTrue(wear(c, Items.DIAMOND_PICKAXE) <= NO_ROOM_WEAR, "The diamond pickaxe dug on: " + wear(c, Items.DIAMOND_PICKAXE)));
+        h.succeedWhen(() -> h.assertTrue(wear(c, Items.STONE_PICKAXE) > 0, "No stone pickaxe made: " + c.getStoredItemsSummary() + " | " + c.getLastTaskResult()));
+    }
+
+    /** The bench a long goal sets down to craft is its kit's, whichever goal it is: the mine of that goal takes it along. */
+    @GameTest(template = "marathon_cave", timeoutTicks = 1200)
+    public static void benchOfAStepOfTheDragonGoalIsTheKits(GameTestHelper h) {
+        CompanionMineArena.mountain(h);
+        CompanionEntity c = CompanionMineArena.rig(h);
+        for (int slot = 0; slot < c.getContainerSize(); slot++) c.setItem(slot, ItemStack.EMPTY);
+        c.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+        c.setItem(0, new ItemStack(Items.OAK_LOG, 16));
+        c.setItem(1, new ItemStack(Items.BREAD, 16));
+        var owner = (net.minecraft.server.level.ServerPlayer) h.getLevel().getPlayerByUUID(c.getOwnerId());
+        h.assertTrue(CompanionEvents.executeAction(owner, "pursue_goal", "defeat_ender_dragon", 1).success(), "No dragon goal");
+        h.succeedWhen(() -> h.assertTrue(!c.mineSite().kitBenches().isEmpty(), "No bench of the kit recorded: " + c.getLastTaskResult()));
+    }
+
+    /** The way out he cuts is rock too: the stone pickaxe cuts it, not the diamond one. */
+    @GameTest(template = "tall_tree", timeoutTicks = 2400)
+    public static void stepsOutOfTheRavineAreCutWithTheStonePickaxe(GameTestHelper h) {
+        CompanionEntity c = ravine(h, new ItemStack(Items.DIAMOND_PICKAXE), new ItemStack(Items.STONE_PICKAXE));
+        h.succeedWhen(() -> {
+            h.assertTrue(c.getY() >= h.absolutePos(new BlockPos(0, 9, 0)).getY() - .01, "Still down at " + h.relativePos(c.blockPosition()));
+            h.assertTrue(wear(c, Items.DIAMOND_PICKAXE) == 0 && wear(c, Items.STONE_PICKAXE) != 0,
+                    "Wear: diamond " + wear(c, Items.DIAMOND_PICKAXE) + ", stone " + wear(c, Items.STONE_PICKAXE));
+        });
+    }
+
+    /** No stone pickaxe on the way out, but stone, sticks and a bench: one is made before the diamond one goes on the rock. */
+    @GameTest(template = "tall_tree", timeoutTicks = 2400)
+    public static void stonePickaxeIsMadeForTheWayOutOfTheRavine(GameTestHelper h) {
+        CompanionEntity c = ravine(h, new ItemStack(Items.DIAMOND_PICKAXE), new ItemStack(Items.COBBLESTONE, 8), new ItemStack(Items.STICK, 4),
+                new ItemStack(Items.CRAFTING_TABLE));
+        h.succeedWhen(() -> {
+            h.assertTrue(c.getY() >= h.absolutePos(new BlockPos(0, 9, 0)).getY() - .01, "Still down at " + h.relativePos(c.blockPosition()));
+            h.assertTrue(wear(c, Items.DIAMOND_PICKAXE) == 0 && wear(c, Items.STONE_PICKAXE) > 0,
+                    "Wear: diamond " + wear(c, Items.DIAMOND_PICKAXE) + " / " + c.getStoredItemsSummary());
+        });
+    }
+
+    /** At the bottom of a stone ravine eight deep, following a player who stands on its edge. */
+    private static CompanionEntity ravine(GameTestHelper h, ItemStack... bag) {
+        for (int x = 0; x < 32; x++) for (int z = 0; z < 32; z++) {
+            h.setBlock(new BlockPos(x, 0, z), Blocks.BEDROCK);
+            boolean trench = x >= 15 && x <= 17 && z >= 8 && z <= 28;
+            for (int y = 1; y <= 8; y++) if (!trench) h.setBlock(new BlockPos(x, y, z), Blocks.STONE);
+        }
+        CompanionEntity c = h.spawn(AICompanionMod.COMPANION.get(), 16, 1, 16);
+        var p = h.makeMockServerPlayerInLevel();
+        var edge = h.absolutePos(new BlockPos(10, 9, 16));
+        p.teleportTo(edge.getX() + .5, edge.getY(), edge.getZ() + .5);
+        c.setOwnerId(p.getUUID());
+        p.getPersistentData().putUUID("aicompanion:canonical_companion", c.getUUID());
+        CompanionEvents.getOwnedCompanion(p);
+        c.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+        for (int slot = 0; slot < bag.length; slot++) c.setItem(slot, bag[slot]);
+        c.setFollowing(true);
+        return c;
     }
 
     private static void deepBag(CompanionEntity c) {
