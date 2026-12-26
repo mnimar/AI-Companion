@@ -18,6 +18,8 @@ final class CompanionCourseEye {
     private static final int PICK_TICKS = 20 * 15;
     /** His fallen eye is taken where it came to lie within this many blocks of his feet up or down, and has this long to land. */
     private static final int AT_HAND = 4, LAND_TICKS = 20 * 5;
+    /** Farther up or down only where he can walk to it, so far up or down and so long a way; sunk deep it floats up this long. */
+    private static final int BY_A_WAY = 16, WAY = 48, RISE_TICKS = 20 * 20;
 
     private final CompanionCourse course;
     /**
@@ -103,13 +105,34 @@ final class CompanionCourseEye {
             boolean landed = lying.onGround() || lying.isInWater();
             // The route starts at the surface. A route to the riverbed can lead all the way round the bank while the eye floats up.
             boolean rising = lying.isInWater() && level.getFluidState(lying.blockPosition().above()).is(net.minecraft.tags.FluidTags.WATER);
-            if (lying.isAlive() && (!landed || rising) && now - fell <= LAND_TICKS) return;
-            claimed = lying.isAlive() && landed && Math.abs(lying.getY() - w.owner.getY()) <= AT_HAND && after;
-            if (claimed) w.owner.claimDrops(java.util.List.of(lying));
+            if (lying.isAlive() && (!landed || rising) && now - fell <= (rising ? RISE_TICKS : LAND_TICKS)) return;
+            double off = Math.abs(lying.getY() - w.owner.getY());
+            claimed = lying.isAlive() && landed && off <= AT_HAND && after;
+            if (!claimed && lying.isAlive() && landed && after && off <= BY_A_WAY) {
+                Boolean way = way(level);
+                // This tick's search went elsewhere: asked again.
+                if (way == null && now - fell <= RISE_TICKS) return;
+                claimed = Boolean.TRUE.equals(way);
+            }
+            // The time to get to it counts from when he sets out: rising out of deep water took most of it (game 26.12).
+            if (claimed) { w.owner.claimDrops(java.util.List.of(lying)); fell = now; }
             else if (lying.isAlive() && landed && after) eyeLeft(lying);
         } else if (lying.isAlive() && now - fell > PICK_TICKS) { w.owner.loot.shun(lying.getUUID(), now + 20 * 300); claimed = false; eyeLeft(lying); }
         // In his bag, left where it lies, or given up.
         if (!claimed || !lying.isAlive()) { lying = null; picking = false; }
+    }
+
+    /** Whether he walks to where it lies, with no drop on the way that would leave him down a pit; null when not searched yet. */
+    private Boolean way(ServerLevel level) {
+        var owner = course.w.owner;
+        if (!owner.onGround() && !owner.isInWater()) return null;
+        java.util.Set<BlockPos> feet = new java.util.HashSet<>();
+        for (BlockPos spot : BlockPos.betweenClosed(lying.blockPosition().offset(-1, -1, -1), lying.blockPosition().offset(1, 0, 1)))
+            if (CompanionMiningNavigation.pickupStand(owner, spot)) feet.add(spot.immutable());
+        if (feet.isEmpty()) return false;
+        var reach = course.w.route.cells(feet, 0);
+        if (reach.busy()) return null;
+        return reach.found() && reach.length() <= WAY && !CompanionMiningNavigation.drops(owner, reach.path());
     }
 
     /** His eye fell where he does not go for it (up a tree, down a pit) or did not get to: said once, the player may take it. */

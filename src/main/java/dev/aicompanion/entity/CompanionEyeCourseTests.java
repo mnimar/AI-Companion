@@ -247,6 +247,52 @@ public final class CompanionEyeCourseTests {
         });
     }
 
+    /** His eye fell on a height with steps up to it (game 26.12: a hill by the shore, eleven up): he walks up for it. */
+    @GameTest(template = "large_search", skyAccess = true, timeoutTicks = 1200)
+    public static void anEyeUpAHillIsWalkedUpFor(GameTestHelper h) {
+        CompanionEntity c = arena(h);
+        for (int step = 1; step <= 9; step++) for (int z = LINE + 3; z <= LINE + 7; z++)
+            for (int x = START_X + 2 + step; x <= START_X + 16; x++) h.setBlock(new BlockPos(x, 1 + step, z), Blocks.STONE);
+        eyeLands(h, c, new BlockPos(START_X + 14, 11, LINE + 5));
+    }
+
+    /** His eye sank in deep water and floats up longer than it is waited for on land (game 26.12): he waits and swims for it. */
+    @GameTest(template = "large_search", skyAccess = true, timeoutTicks = 1500)
+    public static void anEyeRisingFromDeepWaterIsWaitedFor(GameTestHelper h) {
+        CompanionEntity c = arena(h);
+        ServerPlayer player = h.getLevel().getServer().getPlayerList().getPlayer(c.getOwnerId());
+        for (int x = START_X - 6; x <= START_X + 20; x++) for (int z = LINE - 8; z <= LINE + 8; z++)
+            for (int y = 2; y <= 8; y++) h.setBlock(new BlockPos(x, y, z), x >= START_X + 3 && x <= START_X + 14 && Math.abs(z - LINE) <= 5 ? Blocks.WATER : Blocks.STONE);
+        c.setPos(c.getX(), c.getY() + 7, c.getZ());
+        player.teleportTo(player.getX(), c.getY(), player.getZ());
+        eyeLands(h, c, new BlockPos(START_X + 12, 2, LINE));
+    }
+
+    /** His one eye thrown for real, then put to lie at this place: it must end up in his bag. */
+    private static void eyeLands(GameTestHelper h, CompanionEntity c, BlockPos where) {
+        ServerPlayer player = h.getLevel().getServer().getPlayerList().getPlayer(c.getOwnerId());
+        c.setItem(0, new ItemStack(Items.ENDER_EYE));
+        h.assertTrue(CompanionEvents.executeAction(player, "walk_heading", "stronghold", 0).success(), "Not accepted: " + c.getLastTaskResult());
+        ItemEntity[] drop = {null};
+        h.onEachTick(() -> {
+            player.teleportTo(c.getX() - 3, c.getY(), c.getZ());
+            if (drop[0] != null) return;
+            for (EyeOfEnder eye : h.getLevel().getEntitiesOfClass(EyeOfEnder.class, c.getBoundingBox().inflate(40), e -> e.tickCount > 20)) {
+                BlockPos at = h.absolutePos(where);
+                eye.setPos(at.getX() + .5, at.getY() + .1, at.getZ() + .5);
+                drop[0] = new ItemEntity(h.getLevel(), eye.getX(), eye.getY(), eye.getZ(), eye.getItem().copyWithCount(1), 0, 0, 0);
+                h.getLevel().addFreshEntity(drop[0]);
+                eye.discard();
+                break;
+            }
+        });
+        h.succeedWhen(() -> {
+            h.assertTrue(drop[0] != null, "No throw");
+            h.assertTrue(drop[0].isRemoved() && c.work.items.countCarried(Items.ENDER_EYE) == 1,
+                    "His eye was not picked up: " + c.blockPosition().subtract(h.absolutePos(BlockPos.ZERO)) + ", " + c.getLastTaskResult());
+        });
+    }
+
     /** A stone floor over bedrock with a bedrock border; he stands at (START_X, 2, LINE), the player behind him; the stronghold is FAR blocks east of where it is asked for. */
     private static CompanionEntity arena(GameTestHelper h) {
         CompanionCourse.stronghold = (level, from) -> level.dimension() == Level.OVERWORLD ? from.offset(FAR, 0, 0) : null;
