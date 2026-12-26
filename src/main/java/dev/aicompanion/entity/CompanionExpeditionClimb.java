@@ -63,6 +63,8 @@ final class CompanionExpeditionClimb {
     private CompanionExpeditionPlugs.Way plug;
     /** Plugs taken out, and walks over his cells with none on them: both bounded, so that walk, search and walk again do not go round for ever. */
     private int plugs, walks;
+    /** The walk being taken came from {@link #alongWalk}, not after a search that failed. */
+    private boolean early;
     private int cuts, cutWait, rescuesBefore;
     /** No cell of his own to start from: the whole way to the entrance is a gap, so the staircase cut up to the surface is all there is. */
     private boolean lost;
@@ -125,17 +127,22 @@ final class CompanionExpeditionClimb {
         if (!alongWalk(origin, true)) phase = Phase.TRAVEL;
     }
 
-    /** The walk over open cells and his plugs to {@code beyond}, up to the first plug on it, taken as the way on; false where there is no such walk ({@code plugOnly}: or no plug on it). */
+    /**
+     * The walk over open cells and his plugs to {@code beyond}, up to the first plug on it, taken as the way on; false where there is no such walk
+     * ({@code plugOnly}: or no plug on it), or that plug holds liquid back: the walk does not see every way round (water, a ladder, a drop), so the route search goes first.
+     */
     private boolean alongWalk(BlockPos beyond, boolean plugOnly) {
         ServerLevel level = (ServerLevel) w.owner.level();
         CompanionExpeditionPlugs.Way way = spentWalks() ? null : CompanionExpeditionPlugs.way(level, w.mine, CompanionExpeditionRecord.standingCell(level, w.owner), beyond);
-        if (way == null || plugOnly && way.cell() == null) return false;
+        if (way == null || plugOnly && way.cell() == null || CompanionExpeditionPlugs.wet(level, w.mine, way)) return false;
         take(way, false);
+        early = true;
         return true;
     }
 
     private void take(CompanionExpeditionPlugs.Way way, boolean bridging) {
         plug = way;
+        early = false;
         toPlug.bridging(bridging);
         toPlug.set(way.walk(), 0);
         phase = Phase.UNPLUG;
@@ -532,8 +539,8 @@ final class CompanionExpeditionClimb {
         switch (toPlug.tick()) {
             case WORKING -> { return Result.WORKING; }
             case STUCK -> {
-                // A walk with no plug that shut after he set out: the route search looks for another way round, a few times at the most.
-                if (plug.cell() != null || walks++ >= MAX_CUTS) return cutOut();
+                // A walk with no plug, taken before any search, that shut after he set out: the search looks for another way round, a few times at the most.
+                if (!early || plug.cell() != null || walks++ >= MAX_CUTS) return cutOut();
                 phase = Phase.TRAVEL;
                 return Result.WORKING;
             }

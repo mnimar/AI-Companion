@@ -47,7 +47,7 @@ public final class CompanionMineClimbStopsTests {
     private static final int CRATER = 4, CRATER_TIMEOUT = 2400;
     private static final int HALL_FROM = 6, HALL_TO = 18, HALL_TOP = 19, HALL_MID = 12, SHELF_AT = 8, SHELF_Y = 17, GAP = 4, LEDGE_DROP = 2, LEDGE_WATCH = 160;
     private static final int OLD_TUNNEL = 7, PLUG_AT = 3, DEAD_END = 14;
-    private static final int ROUND_FAR = 10, ROUND_NEAR = 6, SHORT_OF_ROUND = 7, ROUND_ASIDE = 3, OLD_PLUG_AT = 8, FAR_BASE = 18;
+    private static final int ROUND_FAR = 10, ROUND_NEAR = 6, SHORT_OF_ROUND = 7, ROUND_ASIDE = 3, OLD_PLUG_AT = 8, FAR_BASE = 18, PUDDLE_FROM = 2;
 
     private CompanionMineClimbStopsTests() { }
 
@@ -288,6 +288,32 @@ public final class CompanionMineClimbStopsTests {
         CompanionMineClimbOutTests.climb(h, c, here, result -> {
             h.assertTrue(shutNow[0], "The way was never shut behind the plug | " + report(c));
             h.assertTrue(result.success() && said.indexOf("прокапываю новую") < 0, "He said «" + result.message() + "» | " + report(c));
+        });
+    }
+
+    /**
+     * Past a dry plug of his, a seal under lava on the short way and a way round with water in its floor, which the walk over firm cells does not
+     * see: the route search takes it, and the seal stays.
+     */
+    @GameTest(batch = "mine_core", template = "marathon_cave", timeoutTicks = 2 * TIMEOUT, skyAccess = true)
+    public static void leavesASealUnderLavaWhenTheWayRoundIsWet(GameTestHelper h) {
+        mountain(h, false);
+        CompanionEntity c = rig(h);
+        c.setFollowing(false);
+        BlockPos foot = carveMine(h, c, 0).get(GROUND + 1 - DIAMOND_FEET);
+        oldTunnelAndWayRound(h, foot, ROUND_NEAR);
+        for (int k = PUDDLE_FROM; k <= PLUG_AT; k++) h.getLevel().setBlock(foot.west(k).north(ROUND_ASIDE).below(), Blocks.WATER.defaultBlockState(), 2 | 16);
+        BlockPos plug = foot.west(OLD_PLUG_AT), seal = foot.west(PLUG_AT), here = foot.west(ROUND_FAR);
+        for (BlockPos cell : List.of(plug, plug.above(), seal, seal.above())) {
+            h.getLevel().setBlock(cell, Blocks.COBBLESTONE.defaultBlockState(), 2 | 16);
+            c.mineSite().sealed(cell);
+        }
+        h.getLevel().setBlock(seal.above(2), Blocks.LAVA.defaultBlockState(), 2 | 16);
+        c.teleportTo(here.getX() + .5, here.getY(), here.getZ() + .5);
+        CompanionMineClimbOutTests.climb(h, c, here, result -> {
+            h.assertTrue(c.isAlive() && result.success(), "He said «" + result.message() + "» | " + report(c));
+            h.assertTrue(h.getLevel().getBlockState(seal).is(Blocks.COBBLESTONE) && h.getLevel().getBlockState(seal.above()).is(Blocks.COBBLESTONE),
+                    "He opened the seal with lava over it though there was a wet way round | " + report(c));
         });
     }
 

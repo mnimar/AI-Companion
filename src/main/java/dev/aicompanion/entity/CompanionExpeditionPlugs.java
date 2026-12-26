@@ -87,6 +87,15 @@ final class CompanionExpeditionPlugs {
         return new Way(List.copyOf(walk), null);
     }
 
+    /** Water or lava against the first plug of the way, or against the other half of it. */
+    static boolean wet(ServerLevel level, CompanionMineSite mine, Way way) {
+        if (way.cell() == null) return false;
+        for (BlockPos cell : new BlockPos[]{way.cell().below(), way.cell(), way.cell().above()}) {
+            if (plugged(level, mine, cell) && CompanionExpeditionDig.holdsLiquid(level, cell)) return true;
+        }
+        return false;
+    }
+
     /** A cell of the way that a block of his own (a seal, a temporary block) or a fall of gravel or sand shuts. */
     private static boolean plugged(ServerLevel level, CompanionMineSite mine, BlockPos cell) {
         if (CompanionShaftPlan.open(level, cell)) return false;
