@@ -29,8 +29,33 @@ final class CompanionCourseEye {
     private boolean sinks, claimed;
     boolean broke, picking;
     private long fell;
+    /** Where the eye was thrown from whose flight this walk goes by, with none thrown anew; null when it goes by its own. */
+    BlockPos from;
 
     CompanionCourseEye(CompanionCourse course) { this.course = course; }
+
+    /** How many eyes have shown the way to this place already: none, one (its flight is walked), two (the place is known). */
+    int recall(ServerLevel level, BlockPos place) {
+        from = null;
+        if (course.memory.knows(level, place)) return 2;
+        from = course.memory.flewFrom(level, place);
+        return from == null ? 0 : 1;
+    }
+
+    /** What the line is laid to: with one remembered flight, the point on it where the second eye is due, or here when he is far from its start. */
+    BlockPos toward(BlockPos goal, int thrown) {
+        if (thrown != 1 || from == null) return goal;
+        BlockPos here = course.w.owner.blockPosition();
+        double dx = goal.getX() - from.getX(), dz = goal.getZ() - from.getZ(), far = Math.max(1, Math.hypot(dx, dz));
+        if (Math.hypot(here.getX() - from.getX(), here.getZ() - from.getZ()) >= CompanionCourse.secondThrow)
+            return here.offset((int) Math.round(dx / far * 2), 0, (int) Math.round(dz / far * 2));
+        return from.offset((int) Math.round(dx / far * CompanionCourse.secondThrow), 0, (int) Math.round(dz / far * CompanionCourse.secondThrow));
+    }
+
+    /** Why the walk ends at one throw with no eye left. */
+    String noMore() {
+        return from != null ? "Где крепость, по одному броску не понять: нужно ещё око Края." : broke ? "Око разбилось, больше нет." : "Око подобрать не смог, больше нет.";
+    }
 
     /** An eye of his thrown as a player throws one (EnderEyeItem.use): it flies a dozen blocks toward the stronghold, or down into it. */
     boolean throwAt(ServerLevel level, BlockPos goal, boolean over) {

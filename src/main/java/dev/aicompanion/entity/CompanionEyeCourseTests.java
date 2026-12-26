@@ -218,6 +218,35 @@ public final class CompanionEyeCourseTests {
         });
     }
 
+    /** «Стой» after one throw, then the order again: the flight is remembered, no eye is thrown anew before the second is due. */
+    @GameTest(template = "large_search", skyAccess = true, timeoutTicks = 3000)
+    public static void orderedAgainAfterOneThrowHeGoesByItsFlight(GameTestHelper h) {
+        CompanionEntity c = arena(h);
+        ServerPlayer player = h.getLevel().getServer().getPlayerList().getPlayer(c.getOwnerId());
+        c.work.course.under.place = h.absolutePos(new BlockPos(START_X + FAR, 0, LINE));
+        c.setItem(0, new ItemStack(Items.ENDER_EYE, 8));
+        h.assertTrue(CompanionEvents.executeAction(player, "walk_heading", "stronghold", 0).success(), "Not accepted: " + c.getLastTaskResult());
+        long[] id = {c.activeWorkId()};
+        Set<UUID> thrown = new HashSet<>();
+        boolean[] stopped = {false};
+        h.onEachTick(() -> {
+            player.teleportTo(c.getX() - 3, c.getY(), c.getZ());
+            for (EyeOfEnder eye : h.getLevel().getEntitiesOfClass(EyeOfEnder.class, c.getBoundingBox().inflate(40))) thrown.add(eye.getUUID());
+            if (stopped[0] || c.getX() - h.absolutePos(BlockPos.ZERO).getX() < START_X + 16) return;
+            stopped[0] = true;
+            CompanionEvents.executeAction(player, "stop", "", 1);
+            var again = CompanionEvents.executeAction(player, "walk_heading", "stronghold", 0);
+            h.assertTrue(again.success(), "Not accepted again: " + again.message());
+            id[0] = c.activeWorkId();
+        });
+        h.succeedWhen(() -> {
+            h.assertTrue(stopped[0], "Not stopped yet");
+            CompanionActionResult result = c.workResult(id[0]);
+            h.assertTrue(result != null && !c.isWorking() && result.success(), "Still walking: " + c.getLastTaskResult());
+            h.assertTrue(thrown.size() == 3, "Eyes thrown: " + thrown.size());
+        });
+    }
+
     /** A stone floor over bedrock with a bedrock border; he stands at (START_X, 2, LINE), the player behind him; the stronghold is FAR blocks east of where it is asked for. */
     private static CompanionEntity arena(GameTestHelper h) {
         CompanionCourse.stronghold = (level, from) -> level.dimension() == Level.OVERWORLD ? from.offset(FAR, 0, 0) : null;
