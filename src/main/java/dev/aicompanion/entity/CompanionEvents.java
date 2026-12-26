@@ -708,6 +708,7 @@ public final class CompanionEvents {
         MinecraftServer server = companion.level().getServer();
         if (ownerId == null || server == null) return;
         CompanionMemorial.get(server).died(ownerId, companion.getUUID(), memory, server.overworld().getGameTime() + RETURN_TICKS);
+        String back = CompanionMemorial.get(server).fell(ownerId, net.minecraft.core.GlobalPos.of(companion.level().dimension(), companion.blockPosition()), server.overworld().getGameTime());
         if (dropped) CompanionAgenda.died(server, ownerId, companion.level().dimension(), companion.blockPosition());
         ServerPlayer owner = server.getPlayerList().getPlayer(ownerId);
         if (owner == null) return;
@@ -715,7 +716,7 @@ public final class CompanionEvents {
         if (data.hasUUID(CANONICAL_COMPANION) && data.getUUID(CANONICAL_COMPANION).equals(companion.getUUID())) data.remove(CANONICAL_COMPANION);
         owner.sendSystemMessage(Component.literal(companion.getName().getString() + " погиб на " + where
                 + CompanionDeathTrip.fellNote(companion.level(), companion.blockPosition(), dropped)
-                + " Через " + RETURN_TICKS / 20 + " секунд он вернётся к тебе."));
+                + back));
     }
 
     /** Brings a fallen companion back to an online owner once the wait is over. */
@@ -726,7 +727,7 @@ public final class CompanionEvents {
         for (UUID ownerId : memorial.waitingOwners()) {
             ServerPlayer owner = server.getPlayerList().getPlayer(ownerId);
             // No safe place, no search: the sweep of all entities is not run every second while he waits.
-            if (owner != null && memorial.mayReturn(ownerId, server.overworld().getGameTime()) && CompanionArrival.back(owner) != null) resolveCanonical(owner, true);
+            if (owner != null && memorial.mayReturn(ownerId, server.overworld().getGameTime()) && !memorial.holds(owner) && CompanionArrival.back(owner) != null) resolveCanonical(owner, true);
         }
     }
 

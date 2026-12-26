@@ -1,11 +1,16 @@
 package dev.aicompanion.entity;
 
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.nbt.Tag;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.NeutralMob;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.level.saveddata.SavedData;
 
 import java.util.HashMap;
@@ -26,6 +31,36 @@ final class CompanionMemorial extends SavedData {
     private final Map<UUID, Long> returnAt = new HashMap<>();
     /** No chunk gave him back, but nobody saw him die: he may turn up yet. */
     private final Set<UUID> lost = new HashSet<>();
+
+    /** Where and when he fell last, and how many times in a row there; not saved, a login brings him back anyway. */
+    private record Fall(GlobalPos at, long time, int inRow) { }
+    private final Map<UUID, Fall> falls = new HashMap<>();
+    /** A death this soon after the last one and this near it is the same fight. */
+    private static final int SAME_FIGHT_TICKS = 20 * 120, SAME_PLACE = 16, DANGER = 16;
+
+    /** Notes a death and answers with what the owner is told about the return. */
+    String fell(UUID owner, GlobalPos at, long now) {
+        Fall last = falls.get(owner);
+        int inRow = last != null && now - last.time() <= SAME_FIGHT_TICKS && last.at().dimension() == at.dimension()
+                && last.at().pos().closerThan(at.pos(), SAME_PLACE) ? last.inRow() + 1 : 1;
+        falls.put(owner, new Fall(at, now, inRow));
+        if (inRow == 1) return " Через " + CompanionEvents.RETURN_TICKS / 20 + " секунд он вернётся к тебе.";
+        return inRow == 2 ? " Второй раз подряд там же: вернётся, когда рядом с тобой стихнет. Нужен раньше — /companion summon."
+                : " Вернётся, когда там стихнет.";
+    }
+
+    /**
+     * He died twice in a row in one fight and comes back with bare hands: while the player is still in it, he does not come by himself
+     * (ticket 294: six deaths in a minute). An order of the player brings him all the same.
+     */
+    boolean holds(ServerPlayer player) {
+        Fall fall = falls.get(player.getUUID());
+        if (fall == null || fall.inRow() < 2 || fall.at().dimension() != player.level().dimension()
+                || !fall.at().pos().closerThan(player.blockPosition(), 2 * SAME_PLACE)) return false;
+        // What the player can see or is after him; a neutral one left alone and a monster behind rock are no danger.
+        return !player.serverLevel().getEntitiesOfClass(Mob.class, player.getBoundingBox().inflate(DANGER),
+                mob -> mob instanceof Enemy && mob.isAlive() && (mob.getTarget() == player || !(mob instanceof NeutralMob) && player.hasLineOfSight(mob))).isEmpty();
+    }
 
     static CompanionMemorial get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(FACTORY, "aicompanion_memorial");
