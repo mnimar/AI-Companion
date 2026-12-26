@@ -119,7 +119,8 @@ final class CompanionExpeditionOre {
         if (walking) {
             int reach = w.items.reachBlock(level, target, true);
             if (reach < 0) {
-                if (beside) notYet.add(target);
+                // Refused at once, before any walk. A walk that failed took its seconds: it is not repeated at every step of the tunnel.
+                if (beside && ticks < 20) notYet.add(target);
                 skip();
             }
             if (reach != 1) return Result.WORKING;
