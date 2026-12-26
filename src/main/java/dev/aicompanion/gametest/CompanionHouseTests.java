@@ -48,8 +48,6 @@ public final class CompanionHouseTests {
     @GameTest(template = "tall_tree", timeoutTicks = 3200)
     public static void buildsWalkableHouseFromRealLogs(GameTestHelper helper) {
         CompanionEntity companion = setup(helper);
-        // Exact recipe costs are counted here: no shovel and no sand for window panes.
-        dev.aicompanion.entity.CompanionBuildPlans.makeGlass(companion, false);
         companion.setItem(0, new ItemStack(Items.OAK_LOG, 32));
         long[] firstFinished = {-1};
         helper.onEachTick(() -> {
@@ -74,8 +72,6 @@ public final class CompanionHouseTests {
     @GameTest(template = "tall_tree", timeoutTicks = 3200)
     public static void usesJungleWoodAndReusesExistingWorkbench(GameTestHelper helper) {
         CompanionEntity companion = setup(helper);
-        // Exact recipe costs are counted here: no shovel and no sand for window panes.
-        dev.aicompanion.entity.CompanionBuildPlans.makeGlass(companion, false);
         companion.setItem(0, new ItemStack(Items.JUNGLE_LOG, 32));
         helper.setBlock(new BlockPos(17, 1, 16), Blocks.CRAFTING_TABLE);
         start(helper, companion);
@@ -101,8 +97,6 @@ public final class CompanionHouseTests {
     @GameTest(template = "tall_tree", timeoutTicks = 4200)
     public static void stopAndReloadResumeSameHouseWithoutExtraMaterials(GameTestHelper helper) {
         CompanionEntity original = setup(helper);
-        // Exact recipe costs are counted here: no shovel and no sand for window panes.
-        dev.aicompanion.entity.CompanionBuildPlans.makeGlass(original, false);
         original.setItem(0, new ItemStack(Items.OAK_LOG, 32));
         CompanionEntity[] current = {original};
         long[] stopped = {-1};
@@ -116,7 +110,7 @@ public final class CompanionHouseTests {
                 CompoundTag data = new CompoundTag(); original.saveWithoutId(data); original.discard();
                 helper.runAfterDelay(1, () -> {
                     CompanionEntity replacement = AICompanionMod.COMPANION.get().create(helper.getLevel());
-                    replacement.load(data); dev.aicompanion.entity.CompanionBuildPlans.makeGlass(replacement, false); helper.getLevel().addFreshEntity(replacement); current[0] = replacement;
+                    replacement.load(data); helper.getLevel().addFreshEntity(replacement); current[0] = replacement;
                 });
             }
             if (stopped[0] >= 0 && helper.getTick() - stopped[0] == 30) {

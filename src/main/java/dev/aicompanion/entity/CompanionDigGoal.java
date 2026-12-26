@@ -273,6 +273,24 @@ final class CompanionDigGoal extends Goal {
         return best != null ? best : bestOfHis;
     }
 
+    /** Whether a dig for a building would find a block of this ground from where he stands: asked before a shovel is made for it. */
+    static boolean anyNear(CompanionEntity c, CompanionGround ground) {
+        BlockPos origin = c.blockPosition();
+        Predicate<BlockPos> his = playersOwn(c);
+        MutableBlockPos cursor = new MutableBlockPos();
+        for (int x = origin.getX() - 12; x <= origin.getX() + 12; x++) for (int z = origin.getZ() - 12; z <= origin.getZ() + 12; z++)
+            for (int y = origin.getY() - 1; y <= origin.getY() + 5; y++) {
+                cursor.set(x, y, z);
+                if (!c.level().hasChunkAt(cursor) || !ground.matches(c.level().getBlockState(cursor)) || !c.leashAllows(cursor)
+                        || x == origin.getX() && z == origin.getZ() && y <= origin.getY() || !ground.safeCell((ServerLevel)c.level(), cursor, c) || his.test(cursor)) continue;
+                for (Direction direction : Direction.values()) {
+                    BlockPos adjacent = cursor.relative(direction);
+                    if (c.level().hasChunkAt(adjacent) && c.level().getBlockState(adjacent).getCollisionShape(c.level(), adjacent).isEmpty()) return true;
+                }
+            }
+        return false;
+    }
+
     /** Flint mode: gravel he put down comes first, then one from the bag goes down; natural gravel is dug only while he carries none. */
     private BlockPos flintTarget() {
         ServerLevel level = (ServerLevel)c.level();

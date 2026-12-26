@@ -20,8 +20,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.pathfinder.Path;
-import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -626,6 +626,10 @@ final class CompanionHouse {
         return base != null && (scaffold.owns(pos) || (!template || loaded != null) && pos.getX() >= base.getX() - 1 && pos.getX() <= base.getX() + width() && pos.getZ() >= base.getZ() - 1
                 && pos.getZ() <= base.getZ() + depth() && pos.getY() >= base.getY() - 2 && pos.getY() <= base.getY() + height());
     }
+    boolean beside(BlockPos pos, int margin) {
+        return base != null && (!template || loaded != null) && pos.getX() >= base.getX() - margin && pos.getX() < base.getX() + width() + margin
+                && pos.getZ() >= base.getZ() - margin && pos.getZ() < base.getZ() + depth() + margin;
+    }
     /** The species of the logs being cut for the building; null for any. */
     CompanionWoodKind logKind() { return materials.logKind(); }
 
@@ -636,7 +640,7 @@ final class CompanionHouse {
     private Result round(ServerLevel level) {
         boolean buildable = order.anyBuildable();
         if (buildable && !skipAffordable) return null;
-        var next = materials.next(level, order.remainingMaterials(), order::anyBuildable);
+        var next = materials.next(level, order.remainingMaterials(), () -> !skipAffordable && order.anyBuildable());
         if (next.gather() != null) {
             // A new round is a new start for the scaffolding: its limits were for the blocks set down from the bag as it was.
             forgetColumns();

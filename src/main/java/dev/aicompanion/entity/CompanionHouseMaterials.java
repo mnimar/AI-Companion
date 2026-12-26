@@ -253,7 +253,10 @@ final class CompanionHouseMaterials {
             }
             String id = BuiltInRegistries.ITEM.getKey(item).toString();
             List<Gather> gathers = new ArrayList<>();
-            if (!obtainable(CompanionObtain.plan(level, usable, table, id, target), wood == null ? main : wood, gathers)) { lacking.put(item, missing); continue; }
+            var obtain = CompanionObtain.plan(level, usable, table, id, target);
+            // Nothing of the list has a species (only panes are left): the bench is made of what grows here, not of oak.
+            if (main == null && wood == null && obtain.steps().stream().anyMatch(step -> step.type().equals("gather_wood"))) main = grownHere(level);
+            if (!obtainable(obtain, wood == null ? main : wood, gathers)) { lacking.put(item, missing); continue; }
             if (++kinds > MAX_KINDS) continue;
             for (Gather gather : gathers) {
                 if (gather.raw().equals(SMELT)) usable = without(usable, gather.count() - count(usable, Items.SAND) > 0 ? Items.RED_SAND : Items.SAND, gather.count());
@@ -315,7 +318,14 @@ final class CompanionHouseMaterials {
             String wood = species(path(entry.getKey()));
             if (wood != null) counts.merge(wood, entry.getValue(), Integer::sum);
         }
-        return counts.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse("oak");
+        return counts.entrySet().stream().max(Map.Entry.comparingByValue()).map(Map.Entry::getKey).orElse(null);
+    }
+
+    /** A species with a tree to cut within his search, oak when there is none. */
+    private String grownHere(ServerLevel level) {
+        for (String wood : WOODS)
+            if (!exhausted.contains("logs:" + wood) && cuttable(level, CompanionWoodKind.valueOf(wood.toUpperCase(Locale.ROOT))) > 0) return wood;
+        return "oak";
     }
 
     private static Item rawItem(Gather gather) {
@@ -348,6 +358,8 @@ final class CompanionHouseMaterials {
         } else if (gather.raw().equals("stone")) {
             owner.workStatus("Не хватает камня для постройки: иду добывать " + gather.count() + ".");
             work.crafting.requestStone(gather.count());
+        } else if (!gather.raw().equals("dirt") && !CompanionDigGoal.anyNear(owner, CompanionGround.of(gather.raw()))) {
+            exhausted.add(gather.raw()); last = null;
         } else {
             owner.workStatus("Не хватает материала для постройки: иду копать " + gather.count() + " «" + CompanionWork.itemName(rawItem(gather)) + "».");
             work.crafting.requestDig(gather.raw().equals("dirt") ? CompanionGround.SOIL : CompanionGround.of(gather.raw()), gather.count());

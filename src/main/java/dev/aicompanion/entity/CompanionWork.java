@@ -391,6 +391,8 @@ public final class CompanionWork {
     /** What the scaffolding left on the ground, said with the end of whatever order it is (once). */ private String houseNote() { return job == Job.HOUSE && templateJob ? templateHouse.takeLost() : ""; }
     int buildingNeeds(net.minecraft.world.item.Item item) { var now = holding(); return now == null ? 0 : now.reserved(item); }
     boolean buildingGround(BlockPos pos) { var now = building(); return now != null && now.holds(pos); }
+    /** Loose ground this close to the house of the order is left where it is: under its walls and its step on a beach. */
+    boolean besideHouse(BlockPos pos) { return job == Job.HOUSE && (templateJob ? templateHouse : house).beside(pos, 3); }
     /** A step of a building (a block set down or cleared, a scaffold block up or down) is progress: the time of the order starts again. */
     void progressed() { deadline = Math.max(deadline, owner.level().getGameTime() + 20 * 600); }
 

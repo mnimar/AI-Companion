@@ -52,7 +52,8 @@ final class CompanionHouseWindows {
 
     CompanionHouse.Result start(CompanionHouse.Result end) {
         ServerLevel level = (ServerLevel) owner.level();
-        if (!owner.work.buildPlans.makesGlass || empty(level).isEmpty()) { pending = false; return end; }
+        // Windows in a chunk that is not loaded stay to be done: nothing is known of them.
+        if (!owner.work.buildPlans.makesGlass || empty(level).isEmpty()) { pending = owner.work.buildPlans.makesGlass && unseen(level); return end; }
         done = end; pending = true;
         owner.work.buildPlans.resetNearby();
         owner.work.deadline = Math.max(owner.work.deadline, level.getGameTime() + 20 * 600);
@@ -170,7 +171,7 @@ final class CompanionHouseWindows {
         var end = done;
         String why = reason != null ? reason : unreached.isEmpty() ? "в проёме кто-то стоит" : "не могу подобраться к проёму";
         cancel();
-        pending = false;
+        pending = owner.work.buildPlans.makesGlass && unseen((ServerLevel) owner.level());
         if (left.isEmpty()) return end;
         why = why.strip();
         return new CompanionHouse.Result(end.state(), end.message() + " Окна остались пустыми: " + left.size() + ", " + why + (why.endsWith(".") ? "" : "."), 0);
@@ -181,6 +182,8 @@ final class CompanionHouseWindows {
         cells.removeIf(pos -> !level.hasChunkAt(pos) || !house.site.vacant(level, pos));
         return cells;
     }
+
+    private boolean unseen(ServerLevel level) { return !CompanionPlankHouse.windows(house.base).stream().allMatch(level::hasChunkAt); }
 
     private int carried(Item item) { return CompanionBuildSummary.carried(owner, item); }
 }

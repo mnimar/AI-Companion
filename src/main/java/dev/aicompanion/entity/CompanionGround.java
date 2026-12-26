@@ -79,7 +79,7 @@ public enum CompanionGround {
 
     boolean safeCell(ServerLevel level, BlockPos pos, CompanionEntity companion) {
         return this == SOIL ? !CompanionMiningNavigation.supportsLivingEntity(companion, pos) && !companion.work.buildingGround(pos) && CompanionQuarry.safeCell(level, pos) && companion.work.foundation.allowsSoil(level, pos)
-                : safeLooseCell(level, pos);
+                : safeLooseCell(level, pos) && !companion.work.besideHouse(pos);
     }
 
     /**
