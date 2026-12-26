@@ -119,7 +119,26 @@ final class CompanionExpeditionClimb {
         lost = true;
         cells = List.of(origin);
         stretchEnd = 0;
-        phase = Phase.TRAVEL;
+        // Where his own walk to the entrance runs through a plug of his, it is taken at once: a route search stops at the plug and first
+        // walks whatever leads nearest the entrance, a dead end too, and back (live run of 26.12).
+        if (!alongWalk(origin, true)) phase = Phase.TRAVEL;
+    }
+
+    /** The walk over his own cells to {@code beyond}, up to the first plug on it, taken as the way on; false where there is no such walk ({@code plugOnly}: or no plug on it). */
+    private boolean alongWalk(BlockPos beyond, boolean plugOnly) {
+        ServerLevel level = (ServerLevel) w.owner.level();
+        CompanionExpeditionPlugs.Way way = plugs >= MAX_PLUGS ? null : CompanionExpeditionPlugs.way(level, w.mine, CompanionExpeditionRecord.standingCell(level, w.owner), beyond);
+        if (way == null || plugOnly && way.cell() == null) return false;
+        take(way, false);
+        return true;
+    }
+
+    private void take(CompanionExpeditionPlugs.Way way, boolean bridging) {
+        plug = way;
+        toPlug.bridging(bridging);
+        toPlug.set(way.walk(), 0);
+        if (way.cell() != null) dig.ironForRock(IRON_FOR_PLUGS);
+        phase = Phase.UNPLUG;
     }
 
     boolean walking() { return outcome.isEmpty(); }
@@ -322,10 +341,7 @@ final class CompanionExpeditionClimb {
         boolean bridging = plug == null && plugs < MAX_PLUGS;
         if (bridging) plug = CompanionExpeditionPlugs.bridge(level, w.mine, here, beyond);
         if (plug == null) return cutOut();
-        toPlug.bridging(bridging);
-        toPlug.set(plug.walk(), 0);
-        if (plug.cell() != null) dig.ironForRock(IRON_FOR_PLUGS);
-        phase = Phase.UNPLUG;
+        take(plug, bridging);
         return Result.WORKING;
     }
 
@@ -532,7 +548,8 @@ final class CompanionExpeditionClimb {
                 w.mine.unsealed(plug.cell());
                 w.mine.taken(plug.cell());
                 plugs++;
-                phase = Phase.TRAVEL;
+                // On along the walk the plug was found on: a route search from here sends him up a dead end and back for the next block of it.
+                if (!alongWalk(cells.get(stretchEnd), false)) phase = Phase.TRAVEL;
                 yield Result.WORKING;
             }
             case FULL -> finish(" Подняться не вышло: свою пробку на пути наверх убрать некуда, сумка полна, остался где стою.");

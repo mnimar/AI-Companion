@@ -14,11 +14,14 @@ import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.BiConsumer;
 
 import static dev.aicompanion.gametest.CompanionMineArena.CENTER;
 import static dev.aicompanion.gametest.CompanionMineArena.DEEPSLATE_TOP;
+import static dev.aicompanion.gametest.CompanionMineArena.DIAMOND_FEET;
 import static dev.aicompanion.gametest.CompanionMineArena.GROUND;
 import static dev.aicompanion.gametest.CompanionMineArena.TIMEOUT;
 import static dev.aicompanion.gametest.CompanionMineArena.carveMine;
@@ -42,6 +45,7 @@ public final class CompanionMineClimbStopsTests {
     private static final int CAGE_AT = 8, CAGE_PAD = 7, CAGE_NEAR = 5;
     private static final int CRATER = 4, CRATER_TIMEOUT = 2400;
     private static final int HALL_FROM = 6, HALL_TO = 18, HALL_TOP = 19, HALL_MID = 12, SHELF_AT = 8, SHELF_Y = 17, GAP = 4, LEDGE_DROP = 2, LEDGE_WATCH = 160;
+    private static final int OLD_TUNNEL = 7, PLUG_AT = 3, DEAD_END = 14;
 
     private CompanionMineClimbStopsTests() { }
 
@@ -190,6 +194,42 @@ public final class CompanionMineClimbStopsTests {
                 c.mineSite().temporary(block);
             }
         }, true, false, c -> { });
+    }
+
+    /**
+     * Live run of 26.12: below a plug of his own, away from every cell of the record, he went up stairs that lead nowhere but nearer the entrance, walked
+     * back for one block of the plug, went up them again for the next one, four times over, and the climb ran out of time halfway. The walk through his
+     * plugs is taken from the start and on past each block he takes out: the dead end is never climbed.
+     */
+    @GameTest(batch = "mine_core", template = "marathon_cave", timeoutTicks = 2 * TIMEOUT, skyAccess = true)
+    public static void climbsOutThroughHisPlugWithoutGoingUpADeadEndAndBack(GameTestHelper h) {
+        mountain(h, false);
+        CompanionEntity c = rig(h);
+        c.setFollowing(false);
+        BlockPos foot = carveMine(h, c, 0).get(GROUND + 1 - DIAMOND_FEET);
+        // His old tunnel, west of the foot, dropped from the record, and his seal across it.
+        for (int k = 1; k <= OLD_TUNNEL; k++) for (BlockPos cell : List.of(foot.west(k), foot.west(k).above())) h.getLevel().setBlock(cell, Blocks.AIR.defaultBlockState(), 2 | 16);
+        BlockPos here = foot.west(OLD_TUNNEL), plug = foot.west(PLUG_AT);
+        for (BlockPos cell : List.of(plug, plug.above())) {
+            h.getLevel().setBlock(cell, Blocks.COBBLESTONE.defaultBlockState(), 2 | 16);
+            c.mineSite().sealed(cell);
+        }
+        // Stairs from where he stands up towards the entrance, ending in rock.
+        h.getLevel().setBlock(here.above(2), Blocks.AIR.defaultBlockState(), 2 | 16);
+        Set<BlockPos> deadEnd = new HashSet<>();
+        for (int k = 1; k <= DEAD_END; k++) {
+            BlockPos step = here.south(k).above(k);
+            for (BlockPos cell : List.of(step, step.above(), step.above(2))) h.getLevel().setBlock(cell, Blocks.AIR.defaultBlockState(), 2 | 16);
+            if (k > DEAD_END / 3) deadEnd.add(step);
+        }
+        c.teleportTo(here.getX() + .5, here.getY(), here.getZ() + .5);
+        int[] wrongWay = {0};
+        h.onEachTick(() -> { if (deadEnd.contains(c.blockPosition())) wrongWay[0]++; });
+        int surface = h.absolutePos(new BlockPos(0, GROUND + 1 - SURFACE_MARGIN, 0)).getY();
+        CompanionMineClimbOutTests.climb(h, c, here, result -> {
+            h.assertTrue(result.success() && c.getBlockY() >= surface, "He said «" + result.message() + "» at height " + c.getBlockY() + " | " + report(c));
+            h.assertTrue(wrongWay[0] == 0, "He went up the dead end for " + wrongWay[0] + " ticks | " + report(c));
+        });
     }
 
     private static void airUnder(GameTestHelper h, List<BlockPos> stairs) {
