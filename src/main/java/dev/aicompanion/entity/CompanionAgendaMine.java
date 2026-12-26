@@ -5,7 +5,6 @@ import dev.aicompanion.entity.CompanionAgendaData.Goal;
 import dev.aicompanion.entity.CompanionMilestones.Kind;
 import dev.aicompanion.entity.CompanionMilestones.Milestone;
 import dev.aicompanion.entity.CompanionMilestones.Tier;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 
@@ -43,15 +42,6 @@ final class CompanionAgendaMine {
         return null;
     }
 
-    /**
-     * The charcoal for the kit's torches still cooks in his own furnace: he waits for it above. The kit planned anew would fell for the same
-     * charcoal once more, and stopped the goal at «не нашёл доступного дерева» with the first eight logs cooking beside him. A trip as he is waits for nothing.
-     */
-    static boolean torchesCooking(Goal goal, CompanionEntity c, Milestone pick, CompanionFacts facts) {
-        return !goal.mineAsIs && !facts.belowMine() && c.level() instanceof ServerLevel level
-                && c.batches().cookingOutputs(level).stream().anyMatch(output -> pick.torchesFrom(output, facts));
-    }
-
     static boolean gear(Milestone milestone) { return milestone.kind() == Kind.EXPEDITION && milestone.tier() == Tier.DIAMOND; }
 
     /**
@@ -85,5 +75,14 @@ final class CompanionAgendaMine {
         goal.ascendForWood = true;
         data.setDirty();
         c.autonomySay("Алмазов добыть не вышло: " + goal.reason + " Сделаю снаряжение из железа.");
+    }
+
+    /**
+     * The charcoal for the kit's torches still cooks in his own furnace: he waits for it above. The kit planned anew would fell for the same
+     * charcoal once more, and stopped the goal at «не нашёл доступного дерева» with the first eight logs cooking beside him. A trip as he is waits for nothing.
+     */
+    static boolean torchesCooking(Goal goal, CompanionEntity c, Milestone pick, CompanionFacts facts) {
+        return !goal.mineAsIs && !facts.belowMine() && c.level() instanceof net.minecraft.server.level.ServerLevel level
+                && c.batches().cookingOutputs(level).stream().anyMatch(output -> pick.torchesFrom(output, facts));
     }
 }
