@@ -41,7 +41,19 @@ final class CompanionCourseEye {
         from = null;
         if (course.memory.knows(level, place)) return 2;
         from = course.memory.flewFrom(level, place);
-        return from == null ? 0 : 1;
+        if (from == null) return 0;
+        // With no eye he still leads as far as that flight tells, and says so at once: the player may have been about to make some.
+        if (course.w.items.countCarried(Items.ENDER_EYE) == 0) course.w.owner.autonomySay("Очей Края у меня нет: веду по прошлому броску, оно летело на "
+                + flewTo(level, place) + ". Дальше понадобится ещё одно.", false);
+        return 1;
+    }
+
+    /** «Восток»: where his one eye flew, from where he threw it; the line he walks now may lead to another side of that. */
+    String flewTo(ServerLevel level, BlockPos place) {
+        BlockPos start = course.memory.flewFrom(level, place);
+        if (start == null) return course.side();
+        double dx = place.getX() - start.getX(), dz = place.getZ() - start.getZ(), far = Math.max(1, Math.hypot(dx, dz));
+        return CompanionCourse.byVector((int) Math.round(dx / far), (int) Math.round(dz / far)).name();
     }
 
     /** What the line is laid to: with one remembered flight, the point on it where the second eye is due, or here when he is far from its start. */

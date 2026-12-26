@@ -100,7 +100,7 @@ public final class CompanionCourse {
     /** Blocks walked where the first eye flew before the second is thrown; fewer in a GameTest's arena. */
     static int secondThrow = 192;
 
-    private record Heading(int x, int z, String name) { }
+    record Heading(int x, int z, String name) { }
     /** A heading the way was closed on: where and when, and by what («большая вода», «лава», «нет прохода»). */
     private record Closed(Heading heading, String item, double x, double z, long time, String what) { }
     private final java.util.List<Closed> closedWays = new java.util.ArrayList<>();
@@ -308,7 +308,7 @@ public final class CompanionCourse {
         boolean eye = w.items.countCarried(Items.ENDER_EYE) > 0;
         // The place is not known by one throw: with no eye left he stops at once, and says where it flew.
         // Led by a remembered flight he needs no eye till the walk along it is done.
-        if (thrown == 1 && !eye && (eyes.from == null || along >= blocks - .5)) { w.finish(false, eyes.noMore() + " Летело на " + heading.name + "."); return true; }
+        if (thrown == 1 && !eye && (eyes.from == null || along >= blocks - .5)) { w.finish(false, eyes.noMore() + " Летело на " + eyes.flewTo(level, goal) + "."); return true; }
         int far = (int) Math.round(Math.hypot(goal.getX() + .5 - owner.getX(), goal.getZ() + .5 - owner.getZ()));
         if (thrown > 0 && along < blocks - .5) return false;
         if (thrown >= 2 && far > OVER) {
@@ -676,7 +676,7 @@ public final class CompanionCourse {
         return true;
     }
 
-    private static Heading byVector(int x, int z) {
+    static Heading byVector(int x, int z) {
         for (Heading heading : HEADINGS.values()) if (heading.x == x && heading.z == z) return heading;
         throw new IllegalArgumentException(x + "," + z);
     }

@@ -74,6 +74,39 @@ public final class CompanionEyeCourseTests {
         });
     }
 
+    /**
+     * His one eye flew east and broke; off that line and ordered again with none: he says at once he has no eye, leads by
+     * what he remembers, and names the side the eye flew, not the side of the point he walks to (from here that is north).
+     */
+    @GameTest(template = "large_search", skyAccess = true, timeoutTicks = 3000)
+    public static void withNoEyeLeftHeSaysSoAndNamesWhereItFlew(GameTestHelper h) {
+        CompanionEntity c = arena(h);
+        ServerPlayer player = h.getLevel().getServer().getPlayerList().getPlayer(c.getOwnerId());
+        c.work.course.under.place = h.absolutePos(new BlockPos(START_X + FAR, 0, LINE));
+        c.setItem(0, new ItemStack(Items.ENDER_EYE));
+        h.onEachTick(() -> {
+            player.teleportTo(c.getX() - 3, c.getY(), c.getZ());
+            h.getLevel().getEntitiesOfClass(EyeOfEnder.class, c.getBoundingBox().inflate(40), eye -> eye.tickCount > 20).forEach(Entity::discard);
+        });
+        h.assertTrue(CompanionEvents.executeAction(player, "walk_heading", "stronghold", 0).success(), "Not accepted: " + c.getLastTaskResult());
+        long[] id = {c.activeWorkId()};
+        String[] atOrder = {null};
+        h.succeedWhen(() -> {
+            CompanionActionResult result = c.workResult(id[0]);
+            h.assertTrue(result != null && !c.isWorking(), "Still walking: " + c.getLastTaskResult());
+            if (atOrder[0] == null) {
+                BlockPos aside = h.absolutePos(new BlockPos(START_X + 36, 2, LINE + 14));
+                c.teleportTo(aside.getX() + .5, aside.getY(), aside.getZ() + .5);
+                var order = CompanionEvents.executeAction(player, "walk_heading", "stronghold", 0);
+                atOrder[0] = order.success() ? c.autonomyLine() : "refused: " + order.message();
+                id[0] = c.activeWorkId();
+                h.fail("Ordered again");
+            }
+            h.assertTrue(atOrder[0].contains("Очей Края у меня нет") && atOrder[0].contains("на восток"), "Said at the order: " + atOrder[0]);
+            h.assertTrue(!result.success() && result.message().contains("Летело на восток"), result.message());
+        });
+    }
+
     /** «Стоп» while his eye is in the air: it is still his, and he picks it up where it falls (four in five do). */
     @GameTest(template = "large_search", skyAccess = true, timeoutTicks = 800)
     public static void hisEyeInTheAirAtStopIsPickedUpAllTheSame(GameTestHelper h) {
