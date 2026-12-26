@@ -408,7 +408,7 @@ final class CompanionExpedition {
         if (cutAt != null) { route = cutAt; routeIndex = route.size() - 1; }
         stand = route.get(routeIndex);
         dir = CompanionExpeditionIron.facing(route, w.mine.stairDirection());
-        ore.advanced();
+        ore.scan = true;
         stage = reachedDepth(level) ? Stage.BRANCH : Stage.DESCEND;
         if (stage == Stage.BRANCH) enterBranch();
     }
@@ -689,7 +689,7 @@ final class CompanionExpedition {
         supply.forgiveFailedCrafts();
         // The iron pickaxe digging the rock never runs out of a tool, so the stone one that failed for want of room is tried again on each new stand.
         if (dig.ironForRock && w.items.countCarried(Items.STONE_PICKAXE) == 0 && supply.canMakePickaxe() && supply.craftStonePickaxe()) dig.keepIron();
-        ore.advanced();
+        ore.scan = true;
         switch (done.kind) {
             case STAIR -> {
                 stand = done.to;

@@ -57,6 +57,7 @@ final class CompanionExpeditionOre {
     private final Set<BlockPos> notYet = new HashSet<>();
     private BlockPos target;
     private boolean beside;
+    private int openedAt;
     /** The target is walked to before it is mined. */
     private boolean walking;
     private Predicate<BlockPos> allowed = pos -> true;
@@ -90,16 +91,15 @@ final class CompanionExpeditionOre {
         scan = missedDiamond = false;
     }
 
-    /** A block of the way was opened: a look is due, and what could not be reached before may be now. */
-    void advanced() {
-        skipped.removeAll(notYet);
-        notYet.clear();
-        scan = true;
-    }
-
     /** One tick of mining the ore in sight. */
     Result step(ServerLevel level, Mode mode) {
         if (target == null) {
+            // The tunnel or the stairs have gone on: what had no cell to stand at may have one now.
+            if (w.mine.openedTotal() != openedAt) {
+                openedAt = w.mine.openedTotal();
+                skipped.removeAll(notYet);
+                notYet.clear();
+            }
             Mode looking = mode == Mode.TUNNEL ? Mode.NEAR : mode;
             target = find(level, looking);
             walking = looking != Mode.NEAR;
