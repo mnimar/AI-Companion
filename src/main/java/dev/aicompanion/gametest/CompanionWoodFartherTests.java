@@ -189,6 +189,43 @@ public final class CompanionWoodFartherTests {
         });
     }
 
+    /** The bag fills while he stands on his column at the far tree: the column comes down first, then he walks back. */
+    @GameTest(template = "large_search", batch = "wood_farther", skyAccess = true, timeoutTicks = 4800)
+    public static void aFullBagOnAColumnTakesItDownBeforeTheWayBack(GameTestHelper h) {
+        CompanionEntity c = meadow(h);
+        c.setItem(3, new ItemStack(Items.DIRT, 16));
+        for (int y = 1; y <= 12; y++) h.setBlock(new BlockPos(100, y, 70), Blocks.OAK_LOG);
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++)
+            h.setBlock(new BlockPos(100 + dx, 13, 70 + dz), Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true));
+        BlockPos start = c.blockPosition();
+        ServerPlayer p = goal(h, c);
+        boolean[] filled = {false};
+        h.onEachTick(() -> {
+            if (!filled[0]) {
+                if (walked(c, start) < 70 || !c.temporaryPillar().isActive() || columns(h) == 0) return;
+                filled[0] = true;
+                for (int slot = 0; slot < c.getContainerSize(); slot++) {
+                    var held = c.getItem(slot);
+                    if (held.isEmpty()) c.setItem(slot, new ItemStack(Items.COBBLESTONE, 64));
+                    else if (held.is(net.minecraft.tags.ItemTags.LOGS)) held.setCount(held.getMaxStackSize());
+                }
+                return;
+            }
+            if (c.hasActiveWorkOrder()) return;
+            h.assertTrue(walked(c, start) < 45, "Left out there: " + walked(c, start) + " " + report(h, p, c));
+            h.assertTrue(columns(h) == 0, "Column left standing: " + columns(h) + " " + report(h, p, c));
+            h.succeed();
+        });
+    }
+
+    /** Blocks of dirt standing by the tall tree. */
+    private static int columns(GameTestHelper h) {
+        int standing = 0;
+        for (int x = 94; x <= 106; x++) for (int z = 64; z <= 76; z++) for (int y = 1; y <= 12; y++)
+            if (h.getBlockState(new BlockPos(x, y, z)).is(Blocks.DIRT)) standing++;
+        return standing;
+    }
+
     /** Wood for a shovel he can do without is no reason to go far: he digs the gravel for his flint by hand. */
     @GameTest(template = "large_search", batch = "wood_none", skyAccess = true, timeoutTicks = 4800)
     public static void woodForAShovelIsNotWorthTheWalk(GameTestHelper h) {

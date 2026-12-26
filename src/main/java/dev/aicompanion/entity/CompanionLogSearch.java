@@ -23,22 +23,37 @@ public final class CompanionLogSearch {
 
     /**
      * A look for one log within {@link #GOAL_RADIUS}, a little each tick, for a walk: no list and no sorting, and the first that will do ends
-     * it. A tick passes over {@link #CHUNKS} chunks at the most and reads one section with logs in its palette. Loaded chunks only.
+     * it. Chunks are taken from near to far. A tick passes over {@link #CHUNKS} of them at the most and reads one section with logs in its
+     * palette. Loaded chunks only.
      */
     static final class Glance {
         private static final int CHUNKS = 8;
+        /** Every chunk a look can touch, as steps from the middle one, the nearest first. */
+        private static final int[][] NEAR_FIRST = nearFirst((GOAL_RADIUS >> 4) + 1);
         private BlockPos from;
         private int chunkIndex, sectionIndex;
 
+        private static int[][] nearFirst(int reach) {
+            List<int[]> steps = new ArrayList<>();
+            for (int x = -reach; x <= reach; x++) for (int z = -reach; z <= reach; z++) steps.add(new int[]{x, z});
+            steps.sort(Comparator.comparingInt(step -> step[0] * step[0] + step[1] * step[1]));
+            return steps.toArray(int[][]::new);
+        }
+
+        /** A new walk: nothing is left of the look made on the last one. */
+        void reset() { from = null; }
+
         BlockPos look(ServerLevel level, BlockPos origin, net.minecraft.tags.TagKey<net.minecraft.world.level.block.Block> tag, java.util.function.Predicate<BlockPos> wanted) {
             if (from == null) { from = origin.immutable(); chunkIndex = sectionIndex = 0; }
-            int west = (from.getX() - GOAL_RADIUS) >> 4, north = (from.getZ() - GOAL_RADIUS) >> 4;
-            int wide = ((from.getX() + GOAL_RADIUS) >> 4) - west + 1, deep = ((from.getZ() + GOAL_RADIUS) >> 4) - north + 1;
+            int west = (from.getX() - GOAL_RADIUS) >> 4, east = (from.getX() + GOAL_RADIUS) >> 4;
+            int north = (from.getZ() - GOAL_RADIUS) >> 4, south = (from.getZ() + GOAL_RADIUS) >> 4;
             int minY = Math.max(level.getMinBuildHeight(), from.getY() - 16), maxY = Math.min(level.getMaxBuildHeight() - 1, from.getY() + 48);
             int lowest = level.getSectionIndex(minY), highest = level.getSectionIndex(maxY);
             var pos = new BlockPos.MutableBlockPos();
-            for (int passed = 0; passed < CHUNKS && chunkIndex < wide * deep; passed++, chunkIndex++, sectionIndex = 0) {
-                int cx = west + chunkIndex % wide, cz = north + chunkIndex / wide;
+            for (int passed = 0; passed < CHUNKS && chunkIndex < NEAR_FIRST.length; chunkIndex++, sectionIndex = 0) {
+                int cx = (from.getX() >> 4) + NEAR_FIRST[chunkIndex][0], cz = (from.getZ() >> 4) + NEAR_FIRST[chunkIndex][1];
+                if (cx < west || cx > east || cz < north || cz > south) continue;
+                passed++;
                 var chunk = level.getChunkSource().getChunkNow(cx, cz);
                 if (chunk == null) continue;
                 for (int index = Math.max(lowest, sectionIndex); index <= highest; index++) {
@@ -57,7 +72,7 @@ public final class CompanionLogSearch {
                     return null;
                 }
             }
-            if (chunkIndex >= wide * deep) from = null;
+            if (chunkIndex >= NEAR_FIRST.length) from = null;
             return null;
         }
     }

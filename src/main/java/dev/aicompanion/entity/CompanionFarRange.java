@@ -42,6 +42,8 @@ public final class CompanionFarRange {
     private boolean back, lost;
     /** Walks taken to their end with nothing found, and all the times he set out. */
     private int walks, departures;
+    /** Counts every setting out, for good: a look made on the way begins anew with each. */
+    private int settingOut;
     private long task = -1, seen;
     /** Where walks went and found nothing, and where a search last gave the whole range up, how far out it got. Not saved: a reload looks anew. */
     private static final class Memory {
@@ -148,6 +150,7 @@ public final class CompanionFarRange {
                 if (to == null) break;
                 if (departures++ == 0) w.owner.autonomySay(leaving);
                 target = to;
+                settingOut++;
                 return true;
             }
         }
@@ -156,6 +159,15 @@ public final class CompanionFarRange {
         // The search is over: the next one starts where he then stands, not where this one did.
         if (!going) origin = null;
         return going;
+    }
+
+    int settingOut() { return settingOut; }
+
+    /** True when {@link #turnBack} would walk him somewhere. */
+    boolean away() {
+        if (!(w.owner.level() instanceof ServerLevel level)) return false;
+        sync(level);
+        return origin != null && !lost && flat(origin, w.owner.blockPosition()) > NEAR_HOME;
     }
 
     /** The way out is still being searched: the order asks again next tick, for a route's search left alone is dropped. */
@@ -229,7 +241,7 @@ public final class CompanionFarRange {
             if (far < ADVANCE || memory.looked.stream().anyMatch(old -> flat(old, end) < 16)) continue;
             int x = from.getX() + (int) Math.round((end.getX() - from.getX()) * PROBE / far), z = from.getZ() + (int) Math.round((end.getZ() - from.getZ()) * PROBE / far);
             if (!level.hasChunk(x >> 4, z >> 4)) continue;
-            Path path = nav.search(Set.of(new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z)), 1);
+            Path path = nav.probe(Set.of(new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z)), 1);
             if (path == CompanionNavigation.BUSY) return BUSY;
             if (path != null && path.getEndNode() != null && flat(from, path.getEndNode().asBlockPos()) >= ADVANCE) return end;
             memory.looked.add(end);
