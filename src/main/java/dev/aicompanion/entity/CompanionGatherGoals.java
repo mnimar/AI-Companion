@@ -403,8 +403,9 @@ final class CompanionGatherGoals {
                 searchCandidates.search(serverLevel, searchOrigin, CompanionLogSearch.radius(c), logBlocks());
             }
             // The 64 nearest from where he stands; found over several ticks in a wide wood of logs.
-            List<BlockPos> nearest = searchCandidates.nearest(c.blockPosition(), c.getY(), builtLogs::contains, candidate -> !unreachableLogs.contains(candidate)
-                    && !c.autonomy.chopHelp.players(candidate) && c.leashAllows(candidate) && c.level().hasChunkAt(candidate) && c.level().getBlockState(candidate).is(logBlocks()) && fits(candidate), 64);
+            List<BlockPos> nearest = searchCandidates.nearest(c.blockPosition(), c.getY(), refusalReasons(), builtLogs::contains, candidate -> !unreachableLogs.contains(candidate)
+                    && !c.autonomy.chopHelp.players(candidate) && c.leashAllows(candidate) && c.level().hasChunkAt(candidate) && c.level().getBlockState(candidate).is(logBlocks()) && fits(candidate),
+                    log -> c.getEyePosition().distanceToSqr(log.getCenter()) <= CompanionEntity.LOG_INTERACTION_RANGE_SQR && CompanionMiningNavigation.visible(c, c.getEyePosition(), log), 64);
             if (nearest == null) { treeSearching = true; return null; }
             // Marathon 23.10, «берег»: the trees were looked for once, from the mainland; on the island the two farther ones were beyond
             // that radius and «рядом больше нет доступных брёвен» with them in sight. Walked far from where he looked: look again here.
@@ -433,6 +434,13 @@ final class CompanionGatherGoals {
             if (walk == null || !walk.found()) { walkTried.addAll(group); return nearest.get(0); }
             return walk.block();
         }
+        /** What a refusal of a log may have rested on: the room in his bag, the logs out of reach or left to foes, the player's tree. */
+        private long refusalReasons() {
+            long reasons = unreachableLogs.size() * 2L + (c.autonomy.chopHelp.helping() ? 1 : 0);
+            for (var stack : c.companionInventory) reasons = reasons * 31 + (stack.isEmpty() ? 0 : net.minecraft.core.registries.BuiltInRegistries.ITEM.getId(stack.getItem()) * 128L + stack.getCount());
+            return reasons;
+        }
+
         /** Whether the bag has room for this log: without it the log would be chopped to the last crack and left standing. */
         private boolean fits(BlockPos log) {
             boolean fits = c.gathering.hasRoomFor(c.level().getBlockState(log));

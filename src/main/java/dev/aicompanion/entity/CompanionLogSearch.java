@@ -15,6 +15,8 @@ public final class CompanionLogSearch {
 
     /** Cells of log sections read so far, by any search: the measure of its work for the tests. */
     static long cellsRead;
+    /** Known logs asked about so far by a wood order, the other half of its work. */
+    static long logsTested;
 
     private CompanionLogSearch() { }
 

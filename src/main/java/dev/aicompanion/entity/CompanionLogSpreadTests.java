@@ -4,6 +4,8 @@ import dev.aicompanion.AICompanionMod;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.neoforged.neoforge.gametest.GameTestHolder;
@@ -18,6 +20,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class CompanionLogSpreadTests {
     /** Cells of log sections one tick of the order may read: the tick's budget and the section it ended in. */
     private static final int MOST_CELLS = 64_100;
+    /** Known logs one tick may ask about: the tick's budget at the work of one log. */
+    private static final int MOST_TESTS = 3_800;
 
     @GameTest(template = "large_search", timeoutTicks = 100)
     public static void oneTickOfAWoodOrderReadsABoundedPartOfAWideWood(GameTestHelper h) {
@@ -68,7 +72,7 @@ public final class CompanionLogSpreadTests {
                         java.util.List<BlockPos> found = null;
                         for (int tick = 0; found == null && tick < 100; tick++, waited++) {
                             spread.newTick();
-                            found = spread.nearest(from, from.getY(), gone::contains, ok, 64);
+                            found = spread.nearest(from, from.getY(), 0, gone::contains, ok, pos -> false, 64);
                         }
                         h.assertTrue(expected.equals(found), "Look " + look + ", radius " + radius + ": not the logs of the whole search, expected "
                                 + expected.stream().limit(3).toList() + ", got " + (found == null ? "none" : found.stream().limit(3).toList()));
@@ -91,7 +95,7 @@ public final class CompanionLogSpreadTests {
         }
         BlockPos west = new BlockPos(30, 1, 64), east = new BlockPos(98, 1, 64);
         tree(h, west);
-        CompanionEntity c = companion(h, new BlockPos(34, 1, 64));
+        CompanionEntity c = companion(h, new BlockPos(44, 1, 64));
         h.runAfterDelay(2, () -> {
             var goal = order(c, 8);
             c.setOnGround(true);
@@ -110,6 +114,58 @@ public final class CompanionLogSpreadTests {
             h.assertTrue(field(goal, "searchCandidates") == null, "The stopped search was kept");
             for (int tick = 0; field(goal, "target") == null && tick < 60; tick++) { c.setOnGround(true); goal.tick(); }
             h.assertTrue(h.absolutePos(east).equals(field(goal, "target")), "Not the tree by the new place: " + field(goal, "target"));
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "large_search", timeoutTicks = 200)
+    public static void aWideWoodHeHasNoRoomForIsAskedAboutABoundedPartATick(GameTestHelper h) {
+        // Two solid layers of oak and room in the bag for birch alone.
+        for (int x = 4; x < 124; x++) for (int z = 4; z < 124; z++) {
+            h.setBlock(new BlockPos(x, 0, z), Blocks.STONE);
+            if (Math.abs(x - 64) > 7 || Math.abs(z - 64) > 7) for (int y = 1; y <= 2; y++) h.setBlock(new BlockPos(x, y, z), Blocks.OAK_LOG);
+        }
+        CompanionEntity c = companion(h, new BlockPos(64, 1, 64));
+        for (int slot = 0; slot < c.getContainerSize(); slot++) c.setItem(slot, slot == 0 ? new ItemStack(Items.BIRCH_LOG) : new ItemStack(Items.DIRT, 64));
+        h.runAfterDelay(2, () -> {
+            var goal = order(c, 8);
+            long tested = 0, read = 0;
+            int ticks = 0;
+            while (c.isGatheringTask() && ticks < 100) {
+                c.setOnGround(true);
+                long testedBefore = CompanionLogSearch.logsTested, readBefore = CompanionLogSearch.cellsRead;
+                goal.tick();
+                ticks++;
+                tested = Math.max(tested, CompanionLogSearch.logsTested - testedBefore);
+                read = Math.max(read, CompanionLogSearch.cellsRead - readBefore);
+            }
+            h.assertTrue(tested <= MOST_TESTS && read <= MOST_CELLS, "One tick of the order asked about " + tested + " logs and read " + read + " cells");
+            h.assertTrue(CompanionEntity.FULL_BAG_FOR_LOGS.equals(c.getLastTaskResult()) && ticks > 1 && ticks <= 40,
+                    "Not the full bag within two seconds: " + ticks + " ticks, " + c.getLastTaskResult());
+            // Room made in the middle of the look: what was refused is asked about again.
+            var again = order(c, 8);
+            for (int tick = 0; tick < 3; tick++) { c.setOnGround(true); again.tick(); }
+            h.assertTrue(c.isGatheringTask() && field(again, "target") == null, "The look ended too early to free room in its middle");
+            c.setItem(1, ItemStack.EMPTY);
+            for (int tick = 0; field(again, "target") == null && c.isGatheringTask() && tick < 60; tick++) { c.setOnGround(true); again.tick(); }
+            BlockPos target = (BlockPos) field(again, "target");
+            h.assertTrue(target != null && target.distSqr(c.blockPosition()) <= 8 * 8 + 1, "With room made the nearest oak was not chosen: " + target + ", " + c.getLastTaskResult());
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "large_search", timeoutTicks = 100)
+    public static void aTreeAtHandDoesNotWaitForTheWholeRadius(GameTestHelper h) {
+        // Fewer logs than the sixty-four he chooses from, each in a section of its own.
+        for (int x = 10; x < 124; x += 16) for (int z = 10; z < 124; z += 16) h.setBlock(new BlockPos(x, 1, z), Blocks.OAK_LOG);
+        BlockPos beside = new BlockPos(36, 1, 68);
+        tree(h, beside);
+        CompanionEntity c = companion(h, new BlockPos(34, 1, 68));
+        h.runAfterDelay(2, () -> {
+            var goal = order(c, 8);
+            c.setOnGround(true);
+            goal.tick();
+            h.assertTrue(h.absolutePos(beside).equals(field(goal, "target")), "The tree at his hand waited: " + field(goal, "target"));
             h.succeed();
         });
     }

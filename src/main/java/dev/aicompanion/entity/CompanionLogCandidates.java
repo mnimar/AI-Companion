@@ -19,9 +19,12 @@ import java.util.function.Predicate;
  * the whole radius is read, and the rest is read on the ticks after. A few sections with logs are read within one tick, as before.
  */
 final class CompanionLogCandidates {
-    /** The work of one tick, about a millisecond: a cell read is 1, a log kept is {@link #LOG_WORK}. */
+    /** The work of one tick, about a millisecond: a cell read is 1, a log kept is {@link #LOG_WORK}, a log asked about {@link #TEST_WORK}. */
     static final int BUDGET = 60_000;
     private static final int LOG_WORK = 16;
+    static final int TEST_WORK = 16;
+    /** For this many ticks «nothing passes» is taken as still so while its reasons stay: a second. */
+    private static final int NONE_HOLDS = 20;
     /** The most the «higher than the origin» part adds to a score: find reaches 48 up. */
     private static final int MOST_UPWARD = 48 * 4;
     /** Logs of one score in find's order: by chunk, then as the cells of a section are walked. */
@@ -30,6 +33,18 @@ final class CompanionLogCandidates {
 
     private record Section(int cx, int cz, int index, int minScore) { }
     private record Scored(double score, int order, BlockPos pos) { }
+
+    /** A look through the known logs for the best ones, gone on with over ticks. */
+    private static final class Look {
+        final BlockPos from;
+        final double fromY;
+        final long reasons;
+        final int layers;
+        final PriorityQueue<Scored> best = new PriorityQueue<>(Comparator.<Scored>comparingDouble(Scored::score).thenComparingInt(Scored::order).reversed());
+        int order, layer, score, index;
+
+        Look(BlockPos from, double fromY, long reasons, int layers) { this.from = from; this.fromY = fromY; this.reasons = reasons; this.layers = layers; }
+    }
 
     /** One look from one place, what CompanionLogSearch.find gives: its logs by their score from that place. */
     private static final class Layer {
@@ -86,8 +101,11 @@ final class CompanionLogCandidates {
 
     private final List<Layer> layers = new ArrayList<>();
     private int left = BUDGET;
+    /** The look not finished yet, and the last finished one that found nothing. */
+    private Look look, none;
+    private int ticks, noneAt;
 
-    void newTick() { left = BUDGET; }
+    void newTick() { left = BUDGET; ticks++; }
     /** Other work of the same search (a tree walked log by log) comes out of the same tick. */
     void spend(int work) { left -= work; }
     boolean spent() { return left <= 0; }
@@ -95,8 +113,9 @@ final class CompanionLogCandidates {
     /** One more look, from here; what an earlier one found stays first. */
     void search(ServerLevel level, BlockPos origin, int radius, TagKey<Block> tag) { layers.add(new Layer(level, origin.immutable(), radius, tag)); }
 
-    /** Reads on while the tick's work lasts. */
+    /** Reads on while the tick's work lasts; an unfinished look reads for itself, and the tick's work is left to it. */
     void advance() {
+        if (look != null) return;
         for (Layer layer : layers) while (layer.unread() && left > 0) read(layer);
     }
 
@@ -141,40 +160,72 @@ final class CompanionLogCandidates {
     }
 
     /**
-     * The {@code count} best logs that are {@code ok}, scored from where he is; equal scores keep the order they were looked up in.
-     * Null: the tick's work ran out before they were known, asked again next tick. {@code gone} ones are never asked about again.
+     * The {@code count} best logs that are {@code ok}, scored from where he stood when the look began; equal scores keep the order they were
+     * looked up in. Null: the tick's work ran out before they were known, and the next tick goes on from the same log. A change of
+     * {@code reasons} (what {@code ok} answers from) begins anew, and so does every call after an answer: a refused log is asked about again.
+     * Before all are known, the best one alone may be given with those surely next to it, if it is {@code atHand}. {@code gone} ones are
+     * never asked about again.
      */
-    List<BlockPos> nearest(BlockPos from, double fromY, Predicate<BlockPos> gone, Predicate<BlockPos> ok, int count) {
-        PriorityQueue<Scored> best = new PriorityQueue<>(Comparator.<Scored>comparingDouble(Scored::score).thenComparingInt(Scored::order).reversed());
-        int order = 0;
-        for (Layer layer : layers) {
-            double moved = Math.sqrt(layer.origin.distSqr(from));
-            for (int score = 0; score < layer.byScore.length; score++) {
-                if (best.size() == count) {
-                    // No log of this score or a higher one can be nearer to him than the worst of the best: of its score at most
-                    // 4 × its height over the origin is not distance, and that height is no more than the distance.
-                    double away = Math.max(Math.sqrt(Math.max(0, score - MOST_UPWARD)), Math.sqrt(score + 4) - 2);
-                    double reach = Math.max(0, away - moved);
-                    if (reach * reach >= best.peek().score() + 1e-6) break;
-                }
-                while (score >= layer.frontier()) {
-                    if (left <= 0) return null;
+    List<BlockPos> nearest(BlockPos from, double fromY, long reasons, Predicate<BlockPos> gone, Predicate<BlockPos> ok, Predicate<BlockPos> atHand, int count) {
+        if (none != null) {
+            // Nothing passed a moment ago and nothing has changed: not gone through again on every tick of the wait for «no trees».
+            if (none.reasons == reasons && none.layers == layers.size() && ticks - noneAt < NONE_HOLDS && none.from.distSqr(from) <= 4 * 4) return List.of();
+            none = null;
+        }
+        if (look == null || look.reasons != reasons || look.layers != layers.size()) look = new Look(from.immutable(), fromY, reasons, layers.size());
+        Look at = look;
+        for (; at.layer < layers.size(); at.layer++, at.score = 0, at.index = 0) {
+            Layer layer = layers.get(at.layer);
+            double moved = Math.sqrt(layer.origin.distSqr(at.from));
+            for (; at.score < layer.byScore.length; at.score++, at.index = 0) {
+                // No log of this score or a higher one can be nearer to him than the worst of the best.
+                if (at.best.size() == count && least(at.score, moved) >= at.best.peek().score() + 1e-6) break;
+                while (at.score >= layer.frontier()) {
+                    if (left <= 0) return atHand(at, least(at.score, moved), atHand);
                     read(layer);
                 }
-                List<BlockPos> logs = layer.byScore[score];
+                List<BlockPos> logs = layer.byScore[at.score];
                 if (logs == null) continue;
-                if (!layer.sorted.get(score)) { logs.sort(SCAN_ORDER); layer.sorted.set(score); }
-                logs.removeIf(gone);
-                for (BlockPos pos : logs) {
+                if (at.index == 0) {
+                    if (!layer.sorted.get(at.score)) { logs.sort(SCAN_ORDER); layer.sorted.set(at.score); }
+                    logs.removeIf(gone);
+                }
+                for (; at.index < logs.size(); at.index++) {
+                    if (left <= 0) return atHand(at, least(at.score, moved), atHand);
+                    left -= TEST_WORK;
+                    CompanionLogSearch.logsTested++;
+                    BlockPos pos = logs.get(at.index);
                     if (!ok.test(pos)) continue;
-                    double now = pos.distSqr(from) + Math.max(0, pos.getY() - fromY) * 4;
-                    order++;
-                    if (best.size() == count && now >= best.peek().score()) continue;
-                    best.add(new Scored(now, order, pos));
-                    if (best.size() > count) best.poll();
+                    double now = pos.distSqr(at.from) + Math.max(0, pos.getY() - at.fromY) * 4;
+                    at.order++;
+                    if (at.best.size() == count && now >= at.best.peek().score()) continue;
+                    at.best.add(new Scored(now, at.order, pos));
+                    if (at.best.size() > count) at.best.poll();
                 }
             }
         }
-        return best.stream().sorted(best.comparator().reversed()).map(Scored::pos).toList();
+        look = null;
+        if (at.best.isEmpty()) { none = at; noneAt = ticks; }
+        return ordered(at);
     }
+
+    /**
+     * The least score from where he stands of a log whose score from the look's origin is this or more: of that score at most 4 × its
+     * height over the origin is not distance, and that height is no more than the distance.
+     */
+    private static double least(int score, double moved) {
+        double away = Math.max(Math.sqrt(Math.max(0, score - MOST_UPWARD)), Math.sqrt(score + 4) - 2);
+        double reach = Math.max(0, away - moved);
+        return reach * reach;
+    }
+
+    /** A log he can take from where he stands, and no log not yet asked about is better: it need not wait for the whole radius. */
+    private List<BlockPos> atHand(Look at, double unasked, Predicate<BlockPos> atHand) {
+        List<BlockPos> sure = at.best.stream().filter(scored -> scored.score() <= unasked).sorted(at.best.comparator().reversed()).map(Scored::pos).toList();
+        if (sure.isEmpty() || !atHand.test(sure.getFirst())) return null;
+        look = null;
+        return sure;
+    }
+
+    private static List<BlockPos> ordered(Look at) { return at.best.stream().sorted(at.best.comparator().reversed()).map(Scored::pos).toList(); }
 }
