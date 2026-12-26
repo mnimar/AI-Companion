@@ -43,6 +43,8 @@ final class CompanionStairsDown {
     /** Sand over the next step, broken first, and the move it is over. */
     private BlockPos clearing;
     private Move cleared;
+    /** Till when the next move waits for what was over the last one to come down. */
+    private long settle;
     private int steps, back, lost;
     /** Why it stopped, short, for the player. */
     String why = "";
@@ -75,6 +77,7 @@ final class CompanionStairsDown {
 
     Result tick(ServerLevel level) {
         if (step == null) {
+            if (level.getGameTime() < settle || !level.getEntitiesOfClass(FallingBlockEntity.class, w.owner.getBoundingBox().inflate(4, 8, 4)).isEmpty()) return Result.WORKING;
             BlockPos at = foot();
             if (arrived(level, at)) return Result.ARRIVED;
             if (steps >= MAX_STEPS) { why = "ступеней вышло слишком много"; return Result.STUCK; }
@@ -90,7 +93,7 @@ final class CompanionStairsDown {
         }
         switch (step.tick(level)) {
             case WORKING -> { }
-            case DONE -> { stands.add(step.to); site.reached(step.to); way = step.turn; steps++; step = null; }
+            case DONE -> { stands.add(step.to); site.reached(step.to); way = step.turn; steps++; settle(level, step.to); step = null; }
             case NO_TOOL -> { step = null; dig.flush(); return Result.NO_TOOL; }
             case FULL -> { why = "сумка полна"; refuse(step.from, step.to); step = null; }
             case BLOCKED -> {
@@ -110,18 +113,23 @@ final class CompanionStairsDown {
 
     /** The sand over the way comes out first, block by block: opened under, it would fill the step. */
     private Result clear(ServerLevel level) {
-        // What fell a moment ago lands first.
-        if (!level.getEntitiesOfClass(FallingBlockEntity.class, w.owner.getBoundingBox().inflate(4, 8, 4)).isEmpty() || !dig.reach(foot())) {
+        if (CompanionDescentGround.lavaBehind(level, List.of(clearing))) { refused.add(cleared); clearing = null; return Result.WORKING; }
+        if (!dig.reach(foot())) {
             if (dig.walkStuck()) { why = "не подойти к ступени"; refused.add(cleared); clearing = null; }
             return Result.WORKING;
         }
         switch (dig.dig(level, clearing)) {
             case WORKING -> { }
-            case DONE, FULL -> clearing = null;
+            case DONE, FULL -> { settle(level, clearing); clearing = null; }
             case NO_TOOL -> { clearing = null; return Result.NO_TOOL; }
             case NO_HAND, STUCK -> { why = "над ходом песок, а убрать его не вышло"; refused.add(cleared); clearing = null; }
         }
         return Result.WORKING;
+    }
+
+    /** Gravel begins to fall two ticks after what held it is gone. */
+    private void settle(ServerLevel level, BlockPos about) {
+        if (CompanionDescentGround.falling(level, about)) settle = level.getGameTime() + 5;
     }
 
     private void refuse(BlockPos from, BlockPos to) {
@@ -146,7 +154,7 @@ final class CompanionStairsDown {
                 BlockPos to = down ? CompanionShaftPlan.nextStand(at, d) : CompanionShaftPlan.landing(at, d);
                 if (refused.contains(new Move(at, d, down)) || stands.contains(to)) continue;
                 List<BlockPos> cells = down ? CompanionShaftPlan.advanceCells(at, d) : CompanionShaftPlan.column(to);
-                if (cells.stream().anyMatch(cell -> CompanionDescentGround.wet(level, cell))) continue;
+                if (cells.stream().anyMatch(cell -> CompanionDescentGround.wet(level, cell)) || CompanionDescentGround.lavaBehind(level, cells)) continue;
                 throughTheWall(level, cells);
                 throughTheSand(level, cells);
                 BlockPos loose = CompanionDescentGround.loose(w.owner, level, cells);

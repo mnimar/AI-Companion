@@ -40,6 +40,8 @@ final class CompanionStronghold {
     private static final int FAILS = 6;
     /** Ground over his head past which he is under it, and how near the place new stairs begin where he stands. */
     private static final int DEEP = 6, NEAR_PLACE = 64;
+    /** How far from the place the stairs still begin once he has asked to be led to dry land. */
+    private static final int FAR_LAND = 160;
 
     private final CompanionCourse course;
     /** A GameTest, whose world has no stronghold, puts the rooms of its arena here, and the place its eyes fly to. */
@@ -52,6 +54,10 @@ final class CompanionStronghold {
     private BlockPos from;
     private int ring;
     private final Set<BlockPos> unreached = new HashSet<>();
+    /** Nowhere to begin was found: he asked to be led to dry land, and digs from there rather than walk back over the water. */
+    private boolean stranded;
+    /** Said once a trip: that he leads to dry land, and that the player is behind on the way down. */
+    private boolean toldLand, toldLag;
     private Direction way;
     /** Kept past «стой»: the same order goes on with them. */
     private CompanionStairsDown stairs;
@@ -99,7 +105,7 @@ final class CompanionStronghold {
         BlockPos place = course.sites.on() ? course.memory.sunkPlace(level) : null;
         if (place == null) return false;
         var owner = course.w.owner;
-        if (!(stairs != null && stairs.stillBy()) && Math.hypot(place.getX() - owner.getX(), place.getZ() - owner.getZ()) > NEAR_PLACE) return false;
+        if (!(stairs != null && stairs.stillBy()) && Math.hypot(place.getX() - owner.getX(), place.getZ() - owner.getZ()) > (stranded ? FAR_LAND : NEAR_PLACE)) return false;
         return descend(level, place, true) == null;
     }
 
@@ -116,7 +122,7 @@ final class CompanionStronghold {
         rooms = roomsFrom(level, place);
         if (rooms.isEmpty()) return "";
         if (!CompanionStairsDown.canDig(w)) return " Спуск копать нечем: дай каменную кирку и скажи «веди к крепости».";
-        cutThrough = false; fails = 0;
+        cutThrough = false; fails = 0; toldLand = toldLag = false;
         if (stairs != null && stairs.stillBy()) { stage(level, Stage.DIG); return null; }
         boolean under = deep(level);
         var near = under ? new CompanionShaftPlan.Entrance(CompanionExpeditionRecord.standingCell(level, w.owner), w.owner.getDirection())
@@ -143,6 +149,7 @@ final class CompanionStronghold {
                 .sorted(Comparator.comparingInt((Room room) -> way(feet, room.box.getCenter().atY(room.box.minY() + 1))))
                 .map(room -> middle(level, room)).filter(floor -> floor != null && floor.getY() < feet.getY()).findFirst().orElse(null);
         if (best == null) return false;
+        stranded = false;
         entrance = start.feet(); way = start.direction(); goal = best; stairs = null;
         stage(level, Stage.ENTRANCE);
         return true;
@@ -152,15 +159,19 @@ final class CompanionStronghold {
     private void search(ServerLevel level) {
         var w = course.w;
         if (ring > CompanionDescentGround.FARTHEST) {
-            w.finish(false, "Крепость под нами, но в " + CompanionDescentGround.FARTHEST + " блоках вокруг копать неоткуда: везде вода у самых ног или постройки. Отведи меня на сушу пошире и скажи «веди к крепости».");
+            stranded = true;
+            w.finish(false, "Крепость под нами, но в " + CompanionDescentGround.FARTHEST + " блоках вокруг " + (unreached.isEmpty() ? "копать неоткуда: везде вода у самых ног или постройки."
+                    : "до мест, где копать, пешком не дойти.") + " Отведи меня на сушу пошире и скажи «веди к крепости».");
             return;
         }
         var found = CompanionDescentGround.onRing(level, from, ring, unreached);
         ring += ring < 16 ? 2 : 4;
         if (found == null) return;
         if (!begin(level, found)) { w.finish(true, "Крепость под нами."); return; }
-        int far = (int) Math.round(Math.sqrt(from.distSqr(found.feet())));
-        course.say("Крепость под нами, а копать начну с суши, блоках в " + far + " отсюда. Веду товарища туда, потом вниз ступенями.", "Копать начну с суши, иди за мной.");
+        String where = (int) Math.round(Math.sqrt(from.distSqr(found.feet()))) + " блоках " + CompanionDescentGround.side(from, found.feet());
+        if (toldLand) w.owner.workStatus("Пробую другое место, в " + where + ".");
+        else course.say("Крепость под нами, а копать начну с суши, в " + where + ". Веду товарища туда, потом вниз ступенями.", "Копать начну с суши, иди за мной.");
+        toldLand = true;
     }
 
     /** As many steps down as it is deep, or as it is far. */
@@ -183,6 +194,7 @@ final class CompanionStronghold {
         switch (stage) {
             case SEARCH -> search(level);
             case ENTRANCE -> {
+                if (awaits(level, entrance)) return;
                 var step = w.route.legs(entrance, 1.5);
                 if (step == CompanionTravel.Step.WALKING) return;
                 w.route.legsEnd(step == CompanionTravel.Step.NEAR);
@@ -194,9 +206,29 @@ final class CompanionStronghold {
                 stairs = new CompanionStairsDown(w, level, entrance, way, goal, boxes(rooms), boxes(rooms.stream().filter(room -> !room.stairs).toList()));
                 stage(level, Stage.DIG);
             }
-            case DIG -> dig(level);
+            case DIG -> { if (!awaits(level, goal)) dig(level); }
             case WALK -> walk(level);
         }
+    }
+
+    /** On the way to the dry land and down the stairs: with the player behind he stands and waits, and after two minutes it is over. */
+    private boolean awaits(ServerLevel level, BlockPos ahead) {
+        var owner = course.w.owner;
+        var player = owner.getOwnerPlayer();
+        if (player == null || player.level() != level || player.distanceTo(owner) <= LAG || player.distanceToSqr(ahead.getCenter()) < owner.distanceToSqr(ahead.getCenter())) { waiting = -1; return false; }
+        long now = level.getGameTime();
+        if (waiting < 0) {
+            waiting = now; course.w.route.stop(); owner.travel().reset();
+            if (stairs != null) stairs.pause();
+            String where = "Жду тебя, я " + CompanionDescentGround.side(player.blockPosition(), owner.blockPosition()) + " от тебя.";
+            if (toldLag) owner.workStatus(where);
+            else course.say("Веду товарища к спуску в крепость, а он отстал. Стою и жду: пусть идёт " + CompanionDescentGround.side(player.blockPosition(), owner.blockPosition()) + ".", where);
+            toldLag = true;
+        }
+        course.w.progress.waiting();
+        owner.getLookControl().setLookAt(player, 30, 30);
+        if (now - waiting > WAIT_TICKS) course.w.finish(false, (stage == Stage.DIG ? "Ты так и не спустился" : "Ты отстал") + ", дальше без тебя не пойду. Я " + CompanionDescentGround.side(player.blockPosition(), owner.blockPosition()) + " от тебя.");
+        return true;
     }
 
     private void dig(ServerLevel level) {
