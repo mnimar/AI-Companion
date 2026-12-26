@@ -61,7 +61,8 @@ final class CompanionExpeditionClimb {
     private int stretchEnd;
     private Phase phase = Phase.WALK;
     private CompanionExpeditionPlugs.Way plug;
-    private int plugs;
+    /** Plugs taken out, and walks over his cells with none on them: both bounded, so that walk, search and walk again do not go round for ever. */
+    private int plugs, walks;
     private int cuts, cutWait, rescuesBefore;
     /** No cell of his own to start from: the whole way to the entrance is a gap, so the staircase cut up to the surface is all there is. */
     private boolean lost;
@@ -124,10 +125,10 @@ final class CompanionExpeditionClimb {
         if (!alongWalk(origin, true)) phase = Phase.TRAVEL;
     }
 
-    /** The walk over his own cells to {@code beyond}, up to the first plug on it, taken as the way on; false where there is no such walk ({@code plugOnly}: or no plug on it). */
+    /** The walk over open cells and his plugs to {@code beyond}, up to the first plug on it, taken as the way on; false where there is no such walk ({@code plugOnly}: or no plug on it). */
     private boolean alongWalk(BlockPos beyond, boolean plugOnly) {
         ServerLevel level = (ServerLevel) w.owner.level();
-        CompanionExpeditionPlugs.Way way = plugs >= MAX_PLUGS ? null : CompanionExpeditionPlugs.way(level, w.mine, CompanionExpeditionRecord.standingCell(level, w.owner), beyond);
+        CompanionExpeditionPlugs.Way way = spentWalks() ? null : CompanionExpeditionPlugs.way(level, w.mine, CompanionExpeditionRecord.standingCell(level, w.owner), beyond);
         if (way == null || plugOnly && way.cell() == null) return false;
         take(way, false);
         return true;
@@ -137,7 +138,6 @@ final class CompanionExpeditionClimb {
         plug = way;
         toPlug.bridging(bridging);
         toPlug.set(way.walk(), 0);
-        if (way.cell() != null) dig.ironForRock(IRON_FOR_PLUGS);
         phase = Phase.UNPLUG;
     }
 
@@ -325,6 +325,8 @@ final class CompanionExpeditionClimb {
         return level.getBlockState(cell).getCollisionShape(level, cell).isEmpty() && level.getFluidState(cell).isEmpty();
     }
 
+    private boolean spentWalks() { return plugs >= MAX_PLUGS || walks >= MAX_PLUGS; }
+
     private Result crossed() {
         w.route.legsEnd(true);
         int from = stretchEnd;
@@ -337,8 +339,8 @@ final class CompanionExpeditionClimb {
     private Result openWay(BlockPos beyond) {
         ServerLevel level = (ServerLevel) w.owner.level();
         BlockPos here = CompanionExpeditionRecord.standingCell(level, w.owner);
-        plug = plugs >= MAX_PLUGS ? null : CompanionExpeditionPlugs.way(level, w.mine, here, beyond);
-        boolean bridging = plug == null && plugs < MAX_PLUGS;
+        plug = spentWalks() ? null : CompanionExpeditionPlugs.way(level, w.mine, here, beyond);
+        boolean bridging = plug == null && !spentWalks();
         if (bridging) plug = CompanionExpeditionPlugs.bridge(level, w.mine, here, beyond);
         if (plug == null) return cutOut();
         take(plug, bridging);
@@ -525,9 +527,16 @@ final class CompanionExpeditionClimb {
 
     private Result unplug() {
         ServerLevel level = (ServerLevel) w.owner.level();
+        // Said every tick: the expedition drops its plan (and this with it) just after it begins a climb.
+        if (plug.cell() != null) dig.ironForRock(IRON_FOR_PLUGS);
         switch (toPlug.tick()) {
             case WORKING -> { return Result.WORKING; }
-            case STUCK -> { return cutOut(); }
+            case STUCK -> {
+                // A walk with no plug that shut after he set out: the route search looks for another way round, a few times at the most.
+                if (plug.cell() != null || walks++ >= MAX_CUTS) return cutOut();
+                phase = Phase.TRAVEL;
+                return Result.WORKING;
+            }
             case NO_BLOCK -> {
                 if (stone.tickAround(level, w.owner.blockPosition()) || CompanionSeal.available(w.owner) > 0) return Result.WORKING;
                 return finish(" Подняться не вышло: в пути наверх нет пола, а блоков, чтобы его настелить, нет, остался где стою.");
@@ -535,7 +544,7 @@ final class CompanionExpeditionClimb {
             case DONE -> { }
         }
         if (plug.cell() == null) {
-            plugs++;
+            walks++;
             phase = Phase.TRAVEL;
             return Result.WORKING;
         }
@@ -578,7 +587,7 @@ final class CompanionExpeditionClimb {
         stairSteps = 0;
         why = outcome = "";
         cells = List.of();
-        stretchEnd = plugs = cuts = cutWait = rescuesBefore = toWayCell = toWaySteps = 0;
+        stretchEnd = plugs = walks = cuts = cutWait = rescuesBefore = toWayCell = toWaySteps = 0;
         recordAt = -1;
         lost = cutToWay = false;
         newStairsWhy = "";
