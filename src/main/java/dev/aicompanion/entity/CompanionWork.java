@@ -787,7 +787,7 @@ public final class CompanionWork {
             if (owner.collectedLogs() <= woodBeforeRequest) {
                 // Before the full bag: it has no room for logs, not for the soil asked for.
                 if (job == Job.DIRT) { crafting.startDigging(); return; }
-                if (afterWood == Phase.COOK && furnaces.feedsItself((ServerLevel) owner.level())) { phase = afterWood; resetTarget(); return; }
+                if (afterWood == Phase.COOK && owner.gathering.noTreeFound && furnaces.feedsItself((ServerLevel) owner.level())) { phase = afterWood; resetTarget(); return; }
                 // A full bag is said as it is, not as «no wood».
                 if (CompanionEntity.FULL_BAG_FOR_LOGS.equals(owner.getLastTaskResult())) { finish(false, CompanionEntity.FULL_BAG_FOR_LOGS); return; }
                 if (job == Job.WOOD && CompanionWoodKind.of(requestedItem) != null) { finish(owner.gathering.woodEnd(true, owner.getLastTaskResult())); return; }

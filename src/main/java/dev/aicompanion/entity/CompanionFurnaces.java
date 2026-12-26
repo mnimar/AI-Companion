@@ -404,11 +404,12 @@ final class CompanionFurnaces {
 
     /**
      * No wood within reach, but charcoal that came out already lies in the furnace: it burns under the rest, as a player would do. Before, he gave
-     * the batch up with the ready charcoal in it (seed 7, void, 26.12: three of eight were made).
+     * the batch up with the ready charcoal in it (seed 7, void, 26.12: three of eight were made). Another furnace still without fuel gets none of it.
      */
     boolean feedsItself(ServerLevel level) {
         return woodless = !woodless && CompanionSmelting.fuelRank(w.smelt.result()) == 0
-                && w.lots.stream().anyMatch(lot -> lot.open() && oven(level, lot) != null && product(lot, oven(level, lot)) > 0);
+                && w.lots.stream().anyMatch(lot -> lot.open() && oven(level, lot) != null && !lit(level, lot) && oven(level, lot).getItem(1).isEmpty()
+                        && left(lot, oven(level, lot)) > 0 && product(lot, oven(level, lot)) > 0);
     }
 
     private boolean feed(CompanionWork.Lot lot, AbstractFurnaceBlockEntity oven, int left) {
@@ -417,6 +418,7 @@ final class CompanionFurnaces {
         ItemStack taken = oven.removeItem(2, count);
         lot.tookOut += count; lot.fed += count;
         oven.setItem(1, taken); oven.setChanged();
+        lot.fuelPut = taken.getItem(); lot.fuelOurs = count; lot.fuelTheirs = 0;
         w.owner.animateAction(3, lot.pos, taken);
         w.owner.workStatus("Дров рядом нет: подбросил в печь " + count + " «" + CompanionWork.itemName(taken.getItem()) + "» из готового.");
         return true;
@@ -456,6 +458,9 @@ final class CompanionFurnaces {
         lot.gone = Math.max(0, lot.count - lot.ready - raw);
         if (lot.fuelPut == w.smelt.input()) lot.rawFuel -= fuelBack;
         lot.stuck = lot.taken < product || lot.rawBack < raw; lot.stalled = "stalled".equals(reason);
+        // Of the ready charcoal put under the rest, what did not burn is product again.
+        int unburnt = lot.fuelPut == w.smelt.result().getItem() ? Math.min(lot.fed, fuelBack) : 0;
+        lot.fed -= unburnt; lot.tookOut -= unburnt; lot.taken += unburnt;
         w.owner.animateAction(3, lot.pos, w.smelt.result());
         level.playSound(null, lot.pos, SoundEvents.ITEM_PICKUP, SoundSource.BLOCKS, .4F, 1F);
         dev.aicompanion.CompanionDiagnostics.event(w.owner.diagnosticTrace(), "furnace_emptied", "entity", w.owner.getUUID(), "position", lot.pos,
@@ -519,6 +524,7 @@ final class CompanionFurnaces {
                 : used.stream().anyMatch(lot -> lot.gaveUp) ? " Печь пропала или недоступна: что в ней было, не забрать."
                 : w.furnacesShort ? " Свободных печей на всё не хватило, остальное сырьё у меня."
                 : !w.whole && w.smeltCount < w.requestedCount ? " Сырья было только " + w.smeltCount + " — на остальное не хватает." : "";
+        if (fed > 0) why += " Дров рядом не нашёл: " + fed + " из готового ушло на растопку.";
         if (takenAway > 0 || w.whole && gone > 0) why += " Остальное забрали из печи до меня.";
         String counts = w.whole ? tally() : "Переплавил " + (taken + tookOut) / per + " из " + w.requestedCount + " «" + inName + "», забрал из печи " + taken + " «" + outName + "».";
         w.whole = false;
@@ -531,7 +537,8 @@ final class CompanionFurnaces {
      * at a time: never burn someone else's input.
      */
     private void nextRound(ServerLevel level, CompanionSmelting.Recipe next, int taken, int tookOut) {
-        w.mixedCooked += taken; w.tookEarlier += tookOut;
+        int fed = w.lots.stream().mapToInt(lot -> lot.fed).sum();
+        w.mixedCooked += taken; w.tookEarlier += tookOut - fed; w.burntEarlier += fed; woodless = false;
         for (CompanionWork.Lot lot : w.lots) { w.goneEarlier += lot.gone; w.burntEarlier += lot.rawFuel; }
         w.owner.workStatus(w.mixedMeat ? "Пожарил одну часть мяса, готовлю остальное."
                 : "Переплавил " + (w.mixedCooked + w.tookEarlier) / w.smelt.result().getCount() + " «" + CompanionWork.itemName(w.smelt.input()) + "», закладываю остальное.");
