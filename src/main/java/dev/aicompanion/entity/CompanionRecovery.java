@@ -528,8 +528,8 @@ final class CompanionRecovery {
         // does what covers it: no wood and bench spent on it), then the rule takes the tool for the block, the diamond one only with no other.
         if (rock(state) && (CompanionTools.count(owner, ItemTags.PICKAXES) == 0 || owner.work.items.onlyDearPickaxe())
                 && state.getDestroySpeed(level, digTarget) > 1 && makePickaxe(level, state)) return;
-        owner.takeToolForBlock(state);
-        owner.work.items.spareDearPickaxe(state);
+        // One choice of the tool, not the best one and then the spared one: that was two swaps every tick of a block.
+        if (!owner.work.items.holdSparePickaxe(state)) owner.takeToolForBlock(state);
         owner.getLookControl().setLookAt(digTarget.getX() + .5, digTarget.getY() + .5, digTarget.getZ() + .5);
         owner.workStatus(digTarget.equals(feet().below()) ? "Спускаюсь: раскапываю блок под ногами." : "Расчищаю небольшой проход, чтобы выбраться.");
         if (!breaking.tick(level, digTarget)) return;
@@ -557,8 +557,13 @@ final class CompanionRecovery {
             ItemStack stack = owner.getItem(slot);
             if ((stack.is(ItemTags.LOGS) || stack.is(ItemTags.PLANKS)) && owner.carriedForPlayer(stack)) return false;
         }
-        String item = owner.work.items.onlyDearPickaxe() ? "minecraft:stone_pickaxe" : "minecraft:wooden_pickaxe";
+        boolean stone = owner.work.items.onlyDearPickaxe();
+        String item = stone ? "minecraft:stone_pickaxe" : "minecraft:wooden_pickaxe";
         boolean benchHere = owner.hasCraftingTableNearby();
+        // A stone one is only a saving: not of stone a stone order or a building counts, and not for a bench a full bag would leave
+        // down here (he has a pickaxe to get out with).
+        if (stone && (owner.work.job == CompanionWork.Job.STONE || owner.work.job == CompanionWork.Job.HOUSE
+                || owner.work.job == CompanionWork.Job.FOUNDATION || !benchHere && !owner.work.items.roomForTheBenchBack())) return false;
         if (!CompanionCrafting.plan(level, owner.companionInventory, item, 1, benchHere).success()) return false;
         if (!benchHere && owner.placement.findPlacementPosition(level, Blocks.CRAFTING_TABLE, owner.blockPosition(), pos -> true) == null) return false;
         // Stuck down here, the bench he remembers up there is no walk: a new one is set down as for a work that cannot reach it.

@@ -137,6 +137,92 @@ public final class CompanionPickaxeSparingTests {
         });
     }
 
+    /** One choice of the tool a block: the stone pickaxe stays in his hand while he cuts, it is not put back and taken every tick. */
+    @GameTest(template = "marathon_cave", timeoutTicks = TIMEOUT)
+    public static void stepsAreCutWithoutSwappingThePickaxeEveryTick(GameTestHelper h) {
+        CompanionEntity c = ravine(h, new ItemStack(Items.DIAMOND_PICKAXE), new ItemStack(Items.STONE_PICKAXE));
+        ItemStack[] held = {ItemStack.EMPTY};
+        int[] taken = {0};
+        h.onEachTick(() -> {
+            ItemStack now = c.getMainHandItem();
+            if (now.is(Items.STONE_PICKAXE) && now != held[0]) taken[0]++;
+            held[0] = now;
+        });
+        h.succeedWhen(() -> {
+            h.assertTrue(c.getY() >= h.absolutePos(new BlockPos(0, 9, 0)).getY() - .01, "Still down at " + h.relativePos(c.blockPosition()));
+            h.assertTrue(taken[0] > 0 && taken[0] < 60, "The stone pickaxe was taken in hand " + taken[0] + " times");
+        });
+    }
+
+    /** A full bag: the bench set down for a stone pickaxe would stay down here, so none is made and the diamond one cuts the way. */
+    @GameTest(template = "marathon_cave", timeoutTicks = TIMEOUT)
+    public static void noBenchIsLeftDownWithAFullBag(GameTestHelper h) {
+        CompanionEntity c = ravine(h, new ItemStack(Items.DIAMOND_PICKAXE), new ItemStack(Items.COBBLESTONE, 8), new ItemStack(Items.STICK, 4),
+                new ItemStack(Items.CRAFTING_TABLE));
+        for (int slot = 4; slot < c.getContainerSize(); slot++) c.setItem(slot, new ItemStack(Items.COAL, 64));
+        h.succeedWhen(() -> {
+            h.assertTrue(c.getY() >= h.absolutePos(new BlockPos(0, 9, 0)).getY() - .01, "Still down at " + h.relativePos(c.blockPosition()));
+            int benches = 0;
+            for (int x = 0; x < 32; x++) for (int y = 1; y <= 10; y++) for (int z = 0; z < 32; z++)
+                if (h.getBlockState(new BlockPos(x, y, z)).is(Blocks.CRAFTING_TABLE)) benches++;
+            h.assertTrue(benches == 0 && wear(c, Items.STONE_PICKAXE) == -1, "Benches left " + benches + " / " + c.getStoredItemsSummary());
+        });
+    }
+
+    /**
+     * A rescue in the middle of a stone order: nothing of the order's stone goes into a pickaxe. The rescue is started by hand, the
+     * way the entity's goal would, with a way up to cut through rock the order does not count.
+     */
+    @GameTest(template = "marathon_cave", timeoutTicks = TIMEOUT)
+    public static void stoneOrderStoneIsNotSpentOnTheWayOut(GameTestHelper h) {
+        CompanionEntity c = ravine(h, new ItemStack(Items.DIAMOND_PICKAXE), new ItemStack(Items.COBBLESTONE, 8), new ItemStack(Items.STICK, 4),
+                new ItemStack(Items.CRAFTING_TABLE));
+        for (int x = 0; x < 32; x++) for (int z = 0; z < 32; z++) for (int y = 1; y <= 8; y++)
+            if (h.getBlockState(new BlockPos(x, y, z)).is(Blocks.STONE)) h.setBlock(new BlockPos(x, y, z), Blocks.END_STONE);
+        for (int z = 9; z <= 28; z++) for (int x = 15; x <= 17; x += 2) h.setBlock(new BlockPos(x, 1, z), Blocks.STONE);
+        c.setFollowing(false);
+        h.assertTrue(c.startWork("gather_stone", "", 20).success(), "Stone order refused: " + c.getLastTaskResult());
+        Object recovery = field(CompanionEntity.class, c, "recovery");
+        h.runAfterDelay(2, () -> {
+            call(recovery, "begin");
+            set(recovery, "destination", h.absolutePos(new BlockPos(10, 9, 16)));
+        });
+        boolean[] cut = {false};
+        h.onEachTick(() -> {
+            if (h.getTick() <= 2 || cut[0]) return;
+            h.assertTrue(c.isWorking(), "The order ended before the way out was cut: " + c.getLastTaskResult());
+            call(recovery, "tick");
+            h.assertTrue(wear(c, Items.STONE_PICKAXE) == -1, "A stone pickaxe was made of the order's stone");
+            for (BlockPos pos : BlockPos.betweenClosed(12, 1, 8, 20, 8, 28))
+                if (pos.getX() != 15 && pos.getX() != 16 && pos.getX() != 17 && h.getBlockState(pos).isAir()) cut[0] = true;
+        });
+        h.succeedWhen(() -> h.assertTrue(cut[0], "No rock cut yet"));
+    }
+
+    private static Object field(Class<?> type, Object of, String name) {
+        try {
+            var field = type.getDeclaredField(name);
+            field.setAccessible(true);
+            return field.get(of);
+        } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+    }
+
+    private static void set(Object of, String name, Object value) {
+        try {
+            var field = of.getClass().getDeclaredField(name);
+            field.setAccessible(true);
+            field.set(of, value);
+        } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+    }
+
+    private static void call(Object of, String name) {
+        try {
+            var method = of.getClass().getDeclaredMethod(name);
+            method.setAccessible(true);
+            method.invoke(of);
+        } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+    }
+
     /** At the bottom of a stone ravine eight deep, following a player who stands on its edge. */
     private static CompanionEntity ravine(GameTestHelper h, ItemStack... bag) {
         for (int x = 0; x < 32; x++) for (int z = 0; z < 32; z++) {

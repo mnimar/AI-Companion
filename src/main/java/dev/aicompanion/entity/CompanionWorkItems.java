@@ -62,15 +62,26 @@ final class CompanionWorkItems {
         return countCarried(Items.STONE_PICKAXE) == 0 && carriedItems().stream().anyMatch(CompanionWorkItems::dear);
     }
 
-    /** A way out cut through rock is no work for a diamond pickaxe: a stone one, else an iron one, takes its place in his hand. */
-    void spareDearPickaxe(BlockState state) {
-        if (!w.owner.rightToolForBlock() || !dear(w.owner.getMainHandItem())) return;
+    /**
+     * A way out cut through rock is no work for a diamond pickaxe: a stone one, else an iron one, is held instead. True once that
+     * one is in his hand — the caller takes no tool of its own then.
+     */
+    boolean holdSparePickaxe(BlockState state) {
+        if (!w.owner.rightToolForBlock() || !state.is(net.minecraft.tags.BlockTags.MINEABLE_WITH_PICKAXE)
+                || carriedItems().stream().noneMatch(CompanionWorkItems::dear)) return false;
         for (var item : List.of(Items.STONE_PICKAXE, Items.IRON_PICKAXE))
             for (ItemStack stack : carriedItems())
-                if (stack.is(item) && stack.isCorrectToolForDrops(state) && !w.owner.carriedForPlayer(stack) && w.handOver.reserved(stack) == 0) {
-                    w.owner.equipForWork(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).toString());
-                    return;
-                }
+                if (stack.is(item) && stack.isCorrectToolForDrops(state) && !w.owner.carriedForPlayer(stack) && w.handOver.reserved(stack) == 0)
+                    return w.owner.getMainHandItem().is(item)
+                            || w.owner.equipForWork(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).toString()).success();
+        return false;
+    }
+
+    /** A bench set down from the bag has a cell to come back to after the pickaxe made at it took one. */
+    boolean roomForTheBenchBack() {
+        int carried = countCarried(Items.CRAFTING_TABLE), free = 0;
+        for (int slot = 0; slot < w.owner.getContainerSize(); slot++) if (w.owner.getItem(slot).isEmpty()) free++;
+        return carried > 1 || free >= (carried == 1 ? 1 : 2);
     }
 
     boolean prepareMiningTool(BlockState state) {
