@@ -50,6 +50,8 @@ final class CompanionPortals {
     private boolean choosing;
     /** Sent by the player's order: the walk goes on with the player still here. */
     private boolean ordered;
+    /** The player lay dead here when he was last seen in this world. */
+    private boolean diedHere;
 
     CompanionPortals(CompanionEntity c) { this.c = c; }
 
@@ -59,7 +61,7 @@ final class CompanionPortals {
     BlockPos entryCell() { return entry; }
 
     /** Any later order of the player ends the walk. */
-    void stop() { portal = null; ordered = false; }
+    void stop() { portal = null; ordered = false; c.playersThings.letLie(); }
 
     /** The player went through this portal while he was led to it (CompanionPortalBuild): the walk after him is decided next tick. */
     void playerWentThrough(BlockPos portal) { playerSeen = portal; }
@@ -134,6 +136,7 @@ final class CompanionPortals {
                 tell(owner, "Врата унесли тебя далеко, мне туда не пройти. Позови через /companion summon.");
             playerSeen = owner == null ? null : owner.blockPosition();
             if (owner != null) lastHere = owner.blockPosition();
+            diedHere = owner != null && owner.isDeadOrDying();
             if (owner == null || !ordered) stop();
         }
         if (portal != null) {
@@ -144,8 +147,10 @@ final class CompanionPortals {
             if (level.getGameTime() >= giveUpAt || !isPortal(level.getBlockState(portal))) giveUp(owner);
             return;
         }
-        if (playerHere || owner == null || playerSeen == null) return;
+        if (playerHere || owner == null) return;
+        if (playerSeen == null) { c.playersThings.fetch(level, owner); return; }
         BlockPos taken = portalNear(level, playerSeen);
+        if (diedHere) c.playersThings.playerDied(playerSeen);
         playerSeen = null;
         if (c.busyForOrders()) {
             // The promise holds only while his chunks and this world are kept (CompanionChunks).
@@ -154,7 +159,8 @@ final class CompanionPortals {
                     : "«Работа вдали от игрока» выключена: без тебя я здесь остановлюсь, и начатое может прерваться.") + " Позови через /companion summon.");
             return;
         }
-        if (c.autonomy.staysAtWork() || !c.following && !c.protecting) return;
+        if (c.autonomy.staysAtWork() || !c.following && !c.protecting) { c.playersThings.letLie(); return; }
+        if (c.playersThings.fetch(level, owner)) return;
         // Another mod's portal, a command or his death: there is no way to walk after him, and he is told so.
         if (taken == null) { tell(owner, "Я остался в прежнем мире. Позови через /companion summon."); return; }
         if (c.blockPosition().distSqr(taken) > WALKS_FROM * WALKS_FROM) { tell(owner, "Я слишком далеко от портала. Позови через /companion summon."); return; }
