@@ -73,7 +73,7 @@ final class CompanionMemorial extends SavedData {
             fall.said = true;
             String name = memories.getOrDefault(player.getUUID(), new CompoundTag()).getString("CompanionName");
             player.sendSystemMessage(Component.literal((name.isEmpty() ? "Компаньон" : name)
-                    + ": второй раз подряд там же лёг. Подожду, пока вокруг тебя стихнет. Нужен сейчас — /companion summon."));
+                    + (fall.inRow == 2 ? ": второй раз подряд" : ": опять") + " там же лёг. Подожду, пока вокруг тебя стихнет. Нужен сейчас — /companion summon."));
         }
         return true;
     }
