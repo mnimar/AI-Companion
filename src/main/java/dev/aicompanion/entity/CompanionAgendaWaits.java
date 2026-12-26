@@ -6,9 +6,10 @@ import dev.aicompanion.entity.CompanionMilestones.Kind;
 import dev.aicompanion.entity.CompanionMilestones.Milestone;
 import net.minecraft.world.item.Items;
 
+import java.util.List;
 import java.util.UUID;
 
-/** The waits of a goal's mine step for food and game, and the iron the ore search could not reach (moved out of {@link CompanionAgenda}). */
+/** The waits of a goal's mine step for food and game, of any step for daylight to look for wood in, and the iron the ore search could not reach (moved out of {@link CompanionAgenda}). */
 final class CompanionAgendaWaits {
     /** A retreat that ends in a rest he cannot take (hurt, nothing to eat) is waited out this many times, a minute each, before it counts as a failure of the mine step. */
     private static final int GAME_WAITS = 4, HUNGRY_WAITS = 6, HUNGRY_WAIT_TICKS = 20 * 60;
@@ -16,6 +17,27 @@ final class CompanionAgendaWaits {
     private static final String NO_GAME = "больше не нашёл";
 
     private CompanionAgendaWaits() { }
+
+    private static final int DAYLIGHT_WAIT_TICKS = 20 * 60;
+    private static final String NIGHT = "Дерева рядом нет, а ночью далеко не пойду: подожду утра.",
+            STORM = "Дерева рядом нет, а в грозу далеко не пойду: пережду.";
+
+    /**
+     * A step found no tree and the night (or a thunderstorm) kept him from looking farther: a step that moved nothing on is asked again in a
+     * minute, and by day he goes. No failure is counted.
+     */
+    static boolean forDaylight(CompanionAgendaData data, Goal goal, Milestone milestone, CompanionEntity c, List<Integer> before, Throwable error) {
+        if (error != null || !c.level().isNight() || !c.gathering.range().heldByNight()) return false;
+        CompanionFacts facts = CompanionFacts.of(c);
+        var all = goal.book().milestones();
+        if (before == null || milestone.satisfied(facts, goal.fallback, all) || !milestone.progress(facts, goal.fallback, all).equals(before)) return false;
+        String wait = c.level().isThundering() ? STORM : NIGHT;
+        if (!wait.equals(goal.reason)) c.autonomySay(wait);
+        goal.reason = wait;
+        goal.waitUntil = c.level().getGameTime() + DAYLIGHT_WAIT_TICKS;
+        data.setDirty();
+        return true;
+    }
 
     /**
      * The top-up stopped before the mine for lack of food, and the descent is not allowed without it. A hunt that found no game at all

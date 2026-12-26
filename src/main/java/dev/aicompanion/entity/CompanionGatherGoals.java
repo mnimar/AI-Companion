@@ -162,6 +162,11 @@ final class CompanionGatherGoals {
             // and only while the tree still holds as many logs as the axe costs. The tree repays wood, so the axe is a wooden one.
             boolean spareWood = currentTreeLogs.size() >= AXE_WOOD && logs() - inventoryTarget >= AXE_WOOD;
             if (!c.temporaryPillar.isActive() && (c.logsRemaining > 0 ? axeSense.tick() : spareWood && axeSense.tickWooden())) { c.woodBreaking.reset(); return; }
+            // The walk to look farther for wood, or back from it: not a part of the three minutes of felling.
+            if (target == null && !c.temporaryPillar.isActive() && c.gathering.range().walking((ServerLevel) c.level(), this::seesLogs)) {
+                elapsedTicks--; noLogsTicks = 0;
+                return;
+            }
             if (c.logsRemaining > 0 && !c.temporaryPillar.isActive()) CompanionTools.equip(c, ItemTags.AXES, Blocks.OAK_LOG.defaultBlockState());
             // The player started on the tree he is at: it is left to him.
             if (target == null || !c.level().getBlockState(target).is(logBlocks()) || c.autonomy.chopHelp.players(target)) {
@@ -182,13 +187,16 @@ final class CompanionGatherGoals {
                 if (c.replant.tick()) return;
                 if (noRoom && c.logsRemaining > 0 && heldByFoes.isEmpty()) { finish(CompanionEntity.FULL_BAG_FOR_LOGS); return; }
                 if (c.logsRemaining == 0 && currentTreeLogs.isEmpty()) {
+                    if (c.gathering.range().home()) return;
                     String accessNote = unreachableLogs.isEmpty() ? "Текущее дерево закончил." : "До части брёвен не удалось добраться, поэтому оставил их.";
                     finish("Закончил сбор: срубил " + gathered + " брёвен (цель была " + c.requestedLogs + "). "
                             + accessNote + " У меня в сумке: " + c.getStoredItemsSummary() + ".");
                 } else if (!heldByFoes.isEmpty() || c.loot.leftToFoes(logItems())) {
                     c.getEntityData().set(CompanionEntity.DATA_LAST_TASK_RESULT, heldByFoes.isEmpty() ? "Бревно лежит у врагов, пережду и подберу."
                             : "У дерева слишком много врагов, пережду и попробую снова.");
-                } else if (++noLogsTicks >= 100) { c.gathering.noTreeFound = gathered == 0; finish(kind != null ? (gathered == 0 ? unreachableLogs.isEmpty() ? kind.none() : kind.outOfReach()
+                } else if (++noLogsTicks >= 100) {
+                    if (c.gathering.range().farther((ServerLevel) c.level())) { noLogsTicks = 0; return; }
+                    c.gathering.noTreeFound = gathered == 0; finish((kind != null ? (gathered == 0 ? unreachableLogs.isEmpty() ? kind.none() : kind.outOfReach()
                         : "Сбор завершён раньше цели: срубил " + gathered + " из " + c.requestedLogs + " брёвен " + kind.genitive()
                         + (unreachableLogs.isEmpty() ? ", больше рядом не нашёл. " : ", до остальных не добрался. ") + "У меня в сумке: " + c.getStoredItemsSummary() + ".")
                         : gathered == 0
@@ -197,7 +205,7 @@ final class CompanionGatherGoals {
                         : "Сбор завершён раньше цели: срубил " + gathered + " из " + c.requestedLogs + " брёвен; "
                         + (unreachableLogs.isEmpty() ? "рядом больше нет доступных брёвен. "
                         : "оставшиеся брёвна не удалось достать по пути. ")
-                        + "У меня в сумке: " + c.getStoredItemsSummary() + "."); }
+                        + "У меня в сумке: " + c.getStoredItemsSummary() + ".") + c.gathering.farNote()); }
                 return;
             }
             noLogsTicks = 0;
@@ -297,6 +305,12 @@ final class CompanionGatherGoals {
                 if (approachPath == null) { tryClimbing(); return; }
                 c.work.route.walk(approachPath);
             }
+        }
+
+        /** A log he would go for is in sight from where he now is. */
+        private boolean seesLogs() {
+            return CompanionLogSearch.find((ServerLevel) c.level(), c.blockPosition(), CompanionLogSearch.radius(c), logBlocks()).stream()
+                    .anyMatch(log -> !unreachableLogs.contains(log) && !builtLogs.contains(log) && c.leashAllows(log) && c.gathering.hasRoomFor(c.level().getBlockState(log)));
         }
 
         private void tryClimbing() {

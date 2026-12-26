@@ -20,6 +20,17 @@ final class CompanionGathering {
 
     CompanionGathering(CompanionEntity c) { this.c = c; }
 
+    private CompanionFarRange range;
+    /** A goal's search for wood that goes farther; not from down in the mine, whose stairs lead up first. */
+    CompanionFarRange range() {
+        if (range == null) range = new CompanionFarRange(c.work, () -> true, () -> !CompanionFacts.of(c).belowMine(), "Дерева рядом нет — поищу подальше.",
+                () -> "Ищу дерево подальше.", "Возвращаюсь с дровами.");
+        return range;
+    }
+
+    /** What the report of a wood search that found nothing says of how far he looked. */
+    String farNote() { return c.level() instanceof ServerLevel level ? range().farNote(level) : ""; }
+
     void startGatheringLogs(int count) {
         c.work.cancel();
         startGatheringLogsForWork(count);

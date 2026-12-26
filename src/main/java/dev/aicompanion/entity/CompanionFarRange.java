@@ -10,21 +10,27 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /**
- * A goal's hunt for food that finds nothing near goes on farther, as a player does (game 26.12: the herds round the home were eaten and
- * the goal stood): towards where he has not looked yet, as far as {@link #LIMIT} from where he began, by day and under the sky, and back
- * again. What he sees on the way is judged by the ordinary rules of the hunt.
+ * A goal's search that finds nothing near goes on farther, as a player does: for food (game 26.12: the herds round the home were eaten and
+ * the goal stood) and for wood (runs of 26.12: eleven logs in all the country round, and the goal stood). Towards where he has not looked
+ * yet, as far as {@link #LIMIT} from where he began, by day and under the sky, and back again. What he sees on the way is judged by the
+ * ordinary rules of the order that searches.
  */
-public final class CompanionHuntRange {
-    /** How far from where the hunt began he walks for game; he sees 32 to 64 blocks past that. */
+public final class CompanionFarRange {
+    /** How far from where the search began he walks; he sees 32 to 64 blocks past that. */
     static final int LIMIT = 128;
     /** A way is worth taking if a route of this long gets at least this far; two walks: one out, one the other way. */
     private static final int PROBE = 32, ADVANCE = 24, WALKS = 2, ARRIVED = 8, NEAR_HOME = 32;
     private static final int SPENT_TICKS = 20 * 60 * 10, SAME_HUNT_TICKS = 20 * 60 * 5;
     private final CompanionWork w;
-    private final CompanionHunting hunting;
-    /** Where the hunt began and the walk under way; {@code back}: he is on his way home to it. */
+    /** The order's own conditions, the one for setting out apart (asked only then), and his words. */
+    private final BooleanSupplier eligible, mayLeave;
+    private final String leaving, homeward;
+    private final Supplier<String> outward;
+    /** Where the search began and the walk under way; {@code back}: he is on his way home to it. */
     private BlockPos origin, target;
     private boolean back, lost;
     private int walks;
@@ -33,20 +39,26 @@ public final class CompanionHuntRange {
     private final List<BlockPos> looked = new ArrayList<>();
     private BlockPos spentAt;
     private long spentUntil;
-    /** «За едой уходит дальше». */
+    /** The farthest he got from where the search began, and whether the night kept him from setting out (the goal then waits). */
+    private int reached;
+    private boolean night;
+    /** «За едой и деревом уходит дальше». */
     private boolean on = true;
 
-    CompanionHuntRange(CompanionHunting hunting) { this.hunting = hunting; this.w = hunting.w; }
+    CompanionFarRange(CompanionWork w, BooleanSupplier eligible, BooleanSupplier mayLeave, String leaving, Supplier<String> outward, String homeward) {
+        this.w = w; this.eligible = eligible; this.mayLeave = mayLeave; this.leaving = leaving; this.outward = outward; this.homeward = homeward;
+    }
 
-    public static void setOn(CompanionEntity companion, boolean on) { companion.work.hunting.range().on = on; }
+    /** One switch for both searches. */
+    public static void setOn(CompanionEntity companion, boolean on) { companion.work.hunting.range().on = on; companion.gathering.range().on = on; }
 
-    /** Only a long goal's hunt for food, and only while he would not freeze out there with «Работа вдали» off. */
+    /** Only a long goal's search, and only while he would not freeze out there with «Работа вдали» off. */
     private boolean applies(ServerLevel level) {
-        return on && w.gameForFood && !w.owner.autonomy().running() && level.dimension() == Level.OVERWORLD
+        return on && eligible.getAsBoolean() && !w.owner.autonomy().running() && level.dimension() == Level.OVERWORLD
                 && CompanionAgenda.running(w.owner.getOwnerId()) && CompanionErrand.holdsChunks(w.owner, level);
     }
 
-    /** A hunt cut short by a fight and begun again keeps its start and its walks: the limit is not measured anew from where it was cut. */
+    /** A search cut short by a fight and begun again keeps its start and its walks: the limit is not measured anew from where it was cut. */
     private void sync(ServerLevel level) {
         // An order of the player, a deed of his own and another world are no part of the goal's walk: nothing is kept for them.
         if (!applies(level)) {
@@ -64,13 +76,13 @@ public final class CompanionHuntRange {
         seen = now;
     }
 
-    /** First thing of the hunt's tick: the walk out or home. True while it takes the tick. */
-    boolean walking(ServerLevel level) {
+    /** First thing of the order's tick: the walk out or home. True while it takes the tick. {@code sighted} ends the walk out: what he looks for is in sight. */
+    boolean walking(ServerLevel level, BooleanSupplier sighted) {
         sync(level);
         if (origin == null) return false;
         if (target != null) {
-            if (level.getGameTime() % 20 == 0 && !hunting.huntable(level).isEmpty()) {
-                target = null; w.owner.travel().reset(); w.gameAnchor = w.owner.blockPosition();
+            if (level.getGameTime() % 20 == 0 && sighted.getAsBoolean()) {
+                target = null; w.owner.travel().reset();
                 return false;
             }
             if (!level.isNight() && step(target)) return true;
@@ -79,39 +91,42 @@ public final class CompanionHuntRange {
             target = null; w.owner.travel().reset();
             return false;
         }
-        if (w.gameKills >= w.gameWanted) {
-            boolean going = goHome();
-            if (!going) { origin = null; walks = 0; }
-            return going;
-        }
         return back && goHome();
     }
 
-    /** Nothing to hunt where he stands: true when he goes on (or home) instead of ending the order. */
+    /** The order has what it wanted: true while he walks back to where the search began. */
+    boolean home() {
+        if (origin == null) return false;
+        boolean going = goHome();
+        if (!going) { origin = null; walks = 0; }
+        return going;
+    }
+
+    /** Nothing to be had where he stands: true when he goes on (or home) instead of ending the order. */
     boolean farther(ServerLevel level) {
         sync(level);
-        if (!applies(level)) return false;
+        if (!applies(level) || !mayLeave.getAsBoolean()) return false;
         // A night is no search: by day the ways are asked anew.
-        if (level.isNight()) { walks = 0; spentUntil = 0; }
+        if (level.isNight()) { walks = 0; spentUntil = 0; this.night |= nearTheSky(level); }
         if (origin == null) {
             if (spentAt != null && level.getGameTime() < spentUntil && flat(spentAt, w.owner.blockPosition()) < LIMIT) return false;
-            // What was looked at is forgotten with the hunt that gave it up.
+            // What was looked at is forgotten with the search that gave it up.
             if (spentUntil != 0 && level.getGameTime() >= spentUntil) looked.clear();
-            origin = w.owner.blockPosition(); walks = 0; lost = false;
+            origin = w.owner.blockPosition(); walks = 0; reached = 0; lost = false;
         }
         if (!level.isNight() && nearTheSky(level)) {
             while (walks < WALKS) {
                 BlockPos to = choose(level);
                 if (to == BUSY) return true;
                 if (to == null) break;
-                if (walks++ == 0) w.owner.autonomySay("Рядом никого — поищу подальше.");
+                if (walks++ == 0) w.owner.autonomySay(leaving);
                 target = to;
                 return true;
             }
         }
         if (walks > 0) { spentAt = origin; spentUntil = level.getGameTime() + SPENT_TICKS; }
         boolean going = goHome();
-        // The hunt is over: the next one starts where he then stands, not where this one did.
+        // The search is over: the next one starts where he then stands, not where this one did.
         if (!going) origin = null;
         return going;
     }
@@ -122,12 +137,23 @@ public final class CompanionHuntRange {
         return CompanionExpeditionRecord.underSky(level, head) || level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, head.getX(), head.getZ()) - head.getY() <= 6;
     }
 
-    /** The tail of the report of a hunt that found nothing: whether he went to look farther. */
+    /** The tail of the report of a search that found nothing: whether he went to look farther. */
     String note() { return walks > 0 ? " Ходил и подальше." : ""; }
+
+    /** As {@link #note}, with how far he got; also while a search given up not long ago is not repeated. */
+    String farNote(ServerLevel level) {
+        boolean gaveUp = spentAt != null && level.getGameTime() < spentUntil && flat(spentAt, w.owner.blockPosition()) < LIMIT;
+        return applies(level) && (walks > 0 || gaveUp) ? " Ходил искать и подальше, отходил на " + reached + " блоков." : "";
+    }
+
+    void newStep() { night = false; }
+
+    /** The night kept him from looking farther in this step of the goal. */
+    boolean heldByNight() { return night; }
 
     private boolean goHome() {
         if (lost || flat(origin, w.owner.blockPosition()) <= NEAR_HOME) { back = false; return false; }
-        // His meat still lies where it fell: it is picked up first.
+        // What he got still lies where it fell: it is picked up first.
         if (w.owner.hasPendingLoot()) return true;
         back = true;
         if (step(origin)) return true;
@@ -141,7 +167,8 @@ public final class CompanionHuntRange {
         if (flat(to, w.owner.blockPosition()) <= ARRIVED) return false;
         w.progressed();
         w.orderProgressTime = w.owner.level().getGameTime();
-        w.owner.workStatus(back ? "Возвращаюсь с охоты." : "Ищу дичь подальше, добыл " + w.gameKills + " из " + w.gameWanted + ".");
+        if (!back) reached = Math.max(reached, (int) flat(origin, w.owner.blockPosition()));
+        w.owner.workStatus(back ? homeward : outward.get());
         return w.route.legs(to, ARRIVED) == CompanionTravel.Step.WALKING;
     }
 

@@ -14,8 +14,19 @@ final class CompanionHunting {
 
     CompanionHunting(CompanionWork w) { this.w = w; }
 
-    private CompanionHuntRange range;
-    CompanionHuntRange range() { if (range == null) range = new CompanionHuntRange(this); return range; }
+    private CompanionFarRange range;
+    CompanionFarRange range() {
+        if (range == null) range = new CompanionFarRange(w, () -> w.gameForFood, () -> true, "Рядом никого — поищу подальше.",
+                () -> "Ищу дичь подальше, добыл " + w.gameKills + " из " + w.gameWanted + ".", "Возвращаюсь с охоты.");
+        return range;
+    }
+
+    /** Game seen on the walk out: the hunt goes on from here. */
+    private boolean sighted(ServerLevel level) {
+        if (huntable(level).isEmpty()) return false;
+        w.gameAnchor = w.owner.blockPosition();
+        return true;
+    }
 
     void fightNearby(ServerLevel level) {
         java.util.List<net.minecraft.world.entity.Mob> remaining = new ArrayList<>();
@@ -154,7 +165,7 @@ final class CompanionHunting {
      * so the meat goes into one furnace. Calves and somebody's animals (named, leashed, shut in a pen) are spared, and the report says so.
      */
     void hunt(ServerLevel level) {
-        if (range().walking(level)) return;
+        if (range().walking(level, () -> sighted(level)) || w.gameKills >= w.gameWanted && range().home()) return;
         if (w.gameKills >= w.gameWanted) { w.finish(true, gameReport(true)); return; }
         var current = level.getEntity(w.gameTarget == null ? CompanionWork.NO_ID : w.gameTarget) instanceof net.minecraft.world.entity.animal.Animal animal && animal.isAlive() ? animal : null;
         if (current == null) {
