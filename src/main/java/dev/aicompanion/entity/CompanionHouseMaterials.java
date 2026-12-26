@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 /**
  * Where the materials of a template building come from. The wood of the building is the species that grows (the template's own when
@@ -209,9 +210,21 @@ final class CompanionHouseMaterials {
     }
 
     /** What to get next for what is still to build ({@code required}: items by the layer they are first needed in), given nothing can be set down now. */
-    Round next(ServerLevel level, Map<Item, Integer> required) {
+    Round next(ServerLevel level, Map<Item, Integer> required) { return next(level, required, () -> false); }
+
+    /**
+     * Windows come last: glass is got only when there is nothing else to go for and nothing that naming the ungettable would let him set
+     * down ({@code more}), so the tools and the bench for it are not made of the wood the walls still need.
+     */
+    Round next(ServerLevel level, Map<Item, Integer> required, BooleanSupplier more) {
         if (++rounds > MAX_ROUNDS) return new Round(null, Map.of());
-        var round = plan(level, required);
+        Map<Item, Integer> rest = new LinkedHashMap<>(required);
+        if (owner.work.buildPlans.makesGlass) rest.keySet().removeIf(CompanionHouseMaterials::glass);
+        int known = unobtainable.size();
+        var round = plan(level, rest);
+        unobtainable.addAll(round.lacking().keySet());
+        if (rest.size() == required.size() || round.gather() != null || unobtainable.size() > known && more.getAsBoolean()) return round;
+        round = plan(level, required);
         unobtainable.addAll(round.lacking().keySet());
         return round;
     }

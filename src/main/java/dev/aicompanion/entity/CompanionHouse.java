@@ -636,7 +636,7 @@ final class CompanionHouse {
     private Result round(ServerLevel level) {
         boolean buildable = order.anyBuildable();
         if (buildable && !skipAffordable) return null;
-        var next = materials.next(level, order.remainingMaterials());
+        var next = materials.next(level, order.remainingMaterials(), order::anyBuildable);
         if (next.gather() != null) {
             // A new round is a new start for the scaffolding: its limits were for the blocks set down from the bag as it was.
             forgetColumns();

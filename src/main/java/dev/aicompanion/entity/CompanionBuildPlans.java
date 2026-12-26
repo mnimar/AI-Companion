@@ -11,6 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Rotation;
 
 import java.util.ArrayList;
@@ -171,7 +172,9 @@ public final class CompanionBuildPlans {
     /** A remembered bench in a previous house is irrelevant when the chest supplied finished blocks. */
     boolean needsBench(ServerLevel level, CompanionHouse house) {
         if (house.multiLoad() && !house.skipAffordable && house.order.anyBuildable()) return false;
-        return missing(house).keySet().stream().anyMatch(item -> CompanionCrafting.needsBench(level, item));
+        // Panes he is to make are no errand to a bench before their glass is in the bag.
+        boolean noGlass = makesGlass && CompanionBuildSummary.carried(owner, Items.GLASS) < 6;
+        return missing(house).keySet().stream().anyMatch(item -> !(noGlass && item == Items.GLASS_PANE) && CompanionCrafting.needsBench(level, item));
     }
 
     CompanionHouse.Result fetch(ServerLevel level, CompanionHouse house) {
