@@ -170,6 +170,46 @@ public final class CompanionLogSpreadTests {
         });
     }
 
+    @GameTest(template = "large_search", timeoutTicks = 100)
+    public static void aLogChoppedByAnotherMidLookIsNotAmongTheAnswer(GameTestHelper h) {
+        // Fewer logs than the sixty-four asked for: the whole radius is read before the answer, over more than one tick.
+        for (int x = 10; x < 124; x += 16) for (int z = 26; z < 124; z += 16) h.setBlock(new BlockPos(x, 1, z), Blocks.OAK_LOG);
+        BlockPos near = new BlockPos(54, 1, 64);
+        h.setBlock(near, Blocks.OAK_LOG);
+        h.runAfterDelay(2, () -> {
+            BlockPos from = h.absolutePos(new BlockPos(44, 1, 64)), chopped = h.absolutePos(near);
+            var asked = new java.util.HashSet<BlockPos>();
+            java.util.function.Predicate<BlockPos> ok = pos -> { asked.add(pos); return h.getLevel().getBlockState(pos).is(Blocks.OAK_LOG); };
+            var spread = new CompanionLogCandidates();
+            spread.search(h.getLevel(), from, 64, net.minecraft.tags.BlockTags.LOGS);
+            java.util.List<BlockPos> found = spread.nearest(from, from.getY(), 0, pos -> false, ok, pos -> false, 64);
+            h.assertTrue(found == null && asked.contains(chopped), "The log was not passed before the first tick ended: the scene proves nothing");
+            h.setBlock(near, Blocks.AIR);
+            for (int tick = 0; found == null && tick < 60; tick++) { spread.newTick(); found = spread.nearest(from, from.getY(), 0, pos -> false, ok, pos -> false, 64); }
+            h.assertTrue(found != null && found.size() > 40 && !found.contains(chopped), "The chopped log is still given: " + (found == null ? "no answer" : found.size() + " logs, first " + found.getFirst()));
+            h.succeed();
+        });
+    }
+
+    @GameTest(template = "large_search", timeoutTicks = 100)
+    public static void carriedOffMidLookHeChoosesFromWhereHeIsNow(GameTestHelper h) {
+        for (int x = 10; x < 124; x += 16) for (int z = 10; z < 124; z += 16) h.setBlock(new BlockPos(x, 1, z), Blocks.OAK_LOG);
+        BlockPos east = new BlockPos(98, 1, 64);
+        tree(h, east);
+        CompanionEntity c = companion(h, new BlockPos(44, 1, 64));
+        h.runAfterDelay(2, () -> {
+            var goal = order(c, 8);
+            c.setOnGround(true);
+            goal.tick();
+            h.assertTrue(field(goal, "target") == null && Boolean.TRUE.equals(field(goal, "treeSearching")), "The search did not take more than one tick: the scene proves nothing");
+            BlockPos there = h.absolutePos(new BlockPos(94, 1, 64));
+            c.moveTo(there.getX() + .5, there.getY(), there.getZ() + .5);
+            for (int tick = 0; field(goal, "target") == null && tick < 60; tick++) { c.setOnGround(true); goal.tick(); }
+            h.assertTrue(h.absolutePos(east).equals(field(goal, "target")), "Not the tree by the new place: " + field(goal, "target"));
+            h.succeed();
+        });
+    }
+
     private static void tree(GameTestHelper h, BlockPos foot) {
         h.setBlock(foot.below(), Blocks.GRASS_BLOCK);
         h.setBlock(foot, Blocks.OAK_LOG);

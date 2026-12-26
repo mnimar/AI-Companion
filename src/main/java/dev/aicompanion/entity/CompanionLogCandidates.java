@@ -162,7 +162,8 @@ final class CompanionLogCandidates {
     /**
      * The {@code count} best logs that are {@code ok}, scored from where he stood when the look began; equal scores keep the order they were
      * looked up in. Null: the tick's work ran out before they were known, and the next tick goes on from the same log. A change of
-     * {@code reasons} (what {@code ok} answers from) begins anew, and so does every call after an answer: a refused log is asked about again.
+     * {@code reasons} (what {@code ok} answers from) or four blocks walked begin anew, and so does every call after an answer: a refused log is
+     * asked about again. The logs given are {@code ok} now, not only when the look came by them.
      * Before all are known, the best one alone may be given with those surely next to it, if it is {@code atHand}. {@code gone} ones are
      * never asked about again.
      */
@@ -172,7 +173,7 @@ final class CompanionLogCandidates {
             if (none.reasons == reasons && none.layers == layers.size() && ticks - noneAt < NONE_HOLDS && none.from.distSqr(from) <= 4 * 4) return List.of();
             none = null;
         }
-        if (look == null || look.reasons != reasons || look.layers != layers.size()) look = new Look(from.immutable(), fromY, reasons, layers.size());
+        if (look == null || look.reasons != reasons || look.layers != layers.size() || look.from.distSqr(from) > 4 * 4) look = new Look(from.immutable(), fromY, reasons, layers.size());
         Look at = look;
         for (; at.layer < layers.size(); at.layer++, at.score = 0, at.index = 0) {
             Layer layer = layers.get(at.layer);
@@ -181,7 +182,7 @@ final class CompanionLogCandidates {
                 // No log of this score or a higher one can be nearer to him than the worst of the best.
                 if (at.best.size() == count && least(at.score, moved) >= at.best.peek().score() + 1e-6) break;
                 while (at.score >= layer.frontier()) {
-                    if (left <= 0) return atHand(at, least(at.score, moved), atHand);
+                    if (left <= 0) return atHand(at, least(at.score, moved), ok, atHand);
                     read(layer);
                 }
                 List<BlockPos> logs = layer.byScore[at.score];
@@ -191,7 +192,7 @@ final class CompanionLogCandidates {
                     logs.removeIf(gone);
                 }
                 for (; at.index < logs.size(); at.index++) {
-                    if (left <= 0) return atHand(at, least(at.score, moved), atHand);
+                    if (left <= 0) return atHand(at, least(at.score, moved), ok, atHand);
                     left -= TEST_WORK;
                     CompanionLogSearch.logsTested++;
                     BlockPos pos = logs.get(at.index);
@@ -205,8 +206,10 @@ final class CompanionLogCandidates {
             }
         }
         look = null;
-        if (at.best.isEmpty()) { none = at; noneAt = ticks; }
-        return ordered(at);
+        if (at.best.isEmpty()) { none = at; noneAt = ticks; return List.of(); }
+        List<BlockPos> found = ordered(at).stream().filter(ok).toList();
+        // Every one of them chopped or burnt since: looked for anew on the next tick, not «there is none».
+        return found.isEmpty() ? null : found;
     }
 
     /**
@@ -219,9 +222,9 @@ final class CompanionLogCandidates {
         return reach * reach;
     }
 
-    /** A log he can take from where he stands, and no log not yet asked about is better: it need not wait for the whole radius. */
-    private List<BlockPos> atHand(Look at, double unasked, Predicate<BlockPos> atHand) {
-        List<BlockPos> sure = at.best.stream().filter(scored -> scored.score() <= unasked).sorted(at.best.comparator().reversed()).map(Scored::pos).toList();
+    /** A log he can take from where he stands, and none left to ask about in this layer is better: it need not wait for the whole radius. */
+    private List<BlockPos> atHand(Look at, double unasked, Predicate<BlockPos> ok, Predicate<BlockPos> atHand) {
+        List<BlockPos> sure = at.best.stream().filter(scored -> scored.score() <= unasked).sorted(at.best.comparator().reversed()).map(Scored::pos).filter(ok).toList();
         if (sure.isEmpty() || !atHand.test(sure.getFirst())) return null;
         look = null;
         return sure;
