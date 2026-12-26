@@ -484,7 +484,7 @@ public final class CompanionWork {
             chests.homePos = home.pos();
         }
         boolean aimedBlock = dev.aicompanion.client.CompanionBlockOrder.ACTION.equals(action);
-        String containerCell = aimedBlock ? "auto" : cell;
+        String containerCell = chests.raw.begin(cell) || aimedBlock ? "auto" : cell;
         if (!CompanionContainers.cellOk(chests.kind, containerCell, "take_items".equals(action))) return CompanionActionResult.failed("У этого блока нет такой ячейки.");
         chests.cell = containerCell == null ? "auto" : containerCell;
         if (insideHouse && !house.interiorAvailable(level)) return CompanionActionResult.blocked("Не могу подтвердить, где сейчас наш дом. Снаружи вместо этого ставить не буду.");
@@ -1087,7 +1087,7 @@ public final class CompanionWork {
 
     boolean reportsResult() { return !(job == Job.SLEEP && owner.sleep.preparingAutomatically() || job == Job.COME && owner.roomShelter.comingIn()); } // begun on his own without a word, ended without one
     public void save(CompoundTag tag) {
-        tag.putBoolean("WorkActive", isActive());
+        tag.putBoolean("WorkActive", isActive()); course.memory.save(tag);
         tag.putLong("WorkSequence", taskId);
         results.save(tag);
         house.save(tag); templateHouse.save(tag); buildPlans.save(tag, templateHouse); pen.save(tag);
@@ -1104,7 +1104,7 @@ public final class CompanionWork {
         cancel(); rememberedChest = null; storageElsewhere = null;
         taskId = Math.max(taskId, tag.getLong("WorkSequence"));
         results.load(tag);
-        house.load(tag); templateHouse.load(tag); buildPlans.load(tag, templateHouse); pen.load(tag);
+        house.load(tag); templateHouse.load(tag); buildPlans.load(tag, templateHouse); pen.load(tag); course.memory.load(tag);
         if (tag.contains("StorageChest") && owner.level().dimension().location().toString().equals(tag.getString("StorageDimension"))) rememberedChest = BlockPos.of(tag.getLong("StorageChest"));
         else if (tag.contains("StorageChest")) { storageElsewhere = new CompoundTag(); storageElsewhere.putLong("StorageChest", tag.getLong("StorageChest")); storageElsewhere.putString("StorageDimension", tag.getString("StorageDimension")); }
         owner.storageStatus(storageForAi());

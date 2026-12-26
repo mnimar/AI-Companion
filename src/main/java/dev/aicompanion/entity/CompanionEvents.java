@@ -70,7 +70,7 @@ public final class CompanionEvents {
         } else if (!data.getUUID(CANONICAL_COMPANION).equals(companion.getUUID())) {
             UUID canonicalId = data.getUUID(CANONICAL_COMPANION);
             for (ServerLevel level : server.getAllLevels()) {
-                if (level.getEntity(canonicalId) instanceof CompanionEntity canonical && canonical.isAlive()) {
+                if (level.getEntity(canonicalId) instanceof CompanionEntity canonical && canonical.isAlive() && companion.getOwnerId().equals(canonical.getOwnerId())) { // else CompanionOtherAccount
                     canonical.mergeStoredItemsFrom(companion);
                     // Not added at all, instead of removing it in the middle of being added (review 22.10, М4).
                     event.setCanceled(true);
@@ -319,7 +319,7 @@ public final class CompanionEvents {
     private static CompanionActionResult resumeGoalOrParked(ServerPlayer player, CompanionEntity companion, boolean named) {
         CompanionActionResult resumed = !named && companion.parked.hasDig() && CompanionAgenda.stuck(player, companion) ? null : CompanionAgenda.resume(player, companion);
         if (resumed != null) return resumed;
-        CompanionActionResult back = named || companion.goals().outstanding() ? null : companion.parked.resume();
+        CompanionActionResult back = named || companion.goals().outstanding() ? null : companion.parked.resumeOrWalk();
         return back != null ? back : companion.goals().resume();
     }
 
@@ -509,7 +509,7 @@ public final class CompanionEvents {
             case "guide_landmark" -> companion.work.guideLandmark(landmark);
             case "guide_death" -> companion.work.guideDeath(deathPlace);
             case "find_cave_exit" -> companion.startWork(action, item, count, location);
-            case CompanionBoatCrossing.ACTION -> companion.startWork(action, item, count, location, slot);
+            case CompanionBoatCrossing.ACTION -> companion.work.course.memory.boatOrSwim(item, count, location, slot);
             case "wait" -> { companion.setFollowing(false); yield CompanionActionResult.ok("Остановился и жду."); }
             case "wander" -> { companion.startRoaming(); yield CompanionActionResult.ok("Немного прогуляюсь."); }
             case "open_end_portal" -> companion.startWork(action, item, count, location);
@@ -733,7 +733,7 @@ public final class CompanionEvents {
     }
 
     /** The player's persistent UUID prevents replacements when the companion's chunk is unloaded. */
-    private static CompanionEntity resolveCanonical(ServerPlayer player, boolean spawnIfUnregistered) {
+    static CompanionEntity resolveCanonical(ServerPlayer player, boolean spawnIfUnregistered) {
         var data = player.getPersistentData();
         var memorial = CompanionMemorial.get(player.getServer());
         if (data.hasUUID(CANONICAL_COMPANION) && memorial.isDead(data.getUUID(CANONICAL_COMPANION))) data.remove(CANONICAL_COMPANION);
@@ -767,7 +767,7 @@ public final class CompanionEvents {
         if (canonical != null) {
             for (CompanionEntity duplicate : owned) {
                 if (duplicate == canonical) continue;
-                canonical.mergeStoredItemsFrom(duplicate);
+                duplicate.work.cancel(); canonical.mergeStoredItemsFrom(duplicate); // what the work has out of the bag comes back first
                 duplicate.discard();
             }
             LAST_SWEEP.put(player.getUUID(), new Sweep(canonical.getUUID(), now));
