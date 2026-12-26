@@ -36,10 +36,39 @@ public final class CompanionRepeatedDeathTests {
     public static void twiceDeadHeStillComesWhenTold(GameTestHelper h) {
         secondDeath(h, (owner, foe) -> h.startSequence()
                 .thenExecuteAfter(CompanionEvents.RETURN_TICKS + 30, () -> {
+                    h.assertTrue(CompanionEvents.getOwnedCompanion(owner) == null, "He was back before the order");
                     CompanionEvents.executeAction(owner, "follow", "", 1);
                     h.assertTrue(CompanionEvents.getOwnedCompanion(owner) != null, "An order did not bring him");
                     foe.discard();
                 }).thenSucceed());
+    }
+
+    /** Called within the first twenty seconds: told how long, and he comes when they are up though the foe is still there. */
+    @GameTest(template = "empty", timeoutTicks = 1400)
+    public static void twiceDeadACallInTheFirstSecondsIsKept(GameTestHelper h) {
+        secondDeath(h, (owner, foe) -> {
+            String[] answer = {null};
+            h.startSequence().thenExecuteAfter(40, () -> answer[0] = CompanionEvents.executeAction(owner, "follow", "", 1).message())
+                    .thenExecuteAfter(CompanionEvents.RETURN_TICKS, () -> {
+                        h.assertTrue(answer[0].contains("сек"), "Not told how long to wait: " + answer[0]);
+                        h.assertTrue(CompanionEvents.getOwnedCompanion(owner) != null, "The call was lost");
+                        foe.discard();
+                    }).thenSucceed();
+        });
+    }
+
+    /** A second and a half between two waves of a spawner is not calm. */
+    @GameTest(template = "empty", timeoutTicks = 1400)
+    public static void twiceDeadAGapBetweenWavesIsNoCalm(GameTestHelper h) {
+        secondDeath(h, (owner, foe) -> {
+            Monster[] next = {null};
+            h.startSequence().thenExecuteAfter(CompanionEvents.RETURN_TICKS + 60, () -> foe.discard())
+                    .thenExecuteAfter(30, () -> next[0] = foe(h, owner))
+                    .thenExecuteAfter(20, () -> {
+                        h.assertTrue(CompanionEvents.getOwnedCompanion(owner) == null, "He came into the next wave");
+                        next[0].discard();
+                    }).thenSucceed();
+        });
     }
 
     private interface Then { void run(net.minecraft.server.level.ServerPlayer owner, Monster foe); }
@@ -55,8 +84,7 @@ public final class CompanionRepeatedDeathTests {
         CompanionEntity[] back = {null};
         first.clearContent();
         first.kill();
-        foe[0] = h.spawnWithNoFreeWill(EntityType.HUSK, 16, 2, 16);
-        foe[0].moveTo(owner.getX() + 2, owner.getY(), owner.getZ() + 2);
+        foe[0] = foe(h, owner);
         h.startSequence().thenWaitUntil(() -> {
             back[0] = CompanionEvents.getOwnedCompanion(owner);
             h.assertTrue(back[0] != null && back[0].isAlive(), "After one death he did not come back");
@@ -65,5 +93,11 @@ public final class CompanionRepeatedDeathTests {
             back[0].kill();
             then.run(owner, foe[0]);
         });
+    }
+
+    private static Monster foe(GameTestHelper h, net.minecraft.server.level.ServerPlayer owner) {
+        Monster foe = h.spawnWithNoFreeWill(EntityType.HUSK, 16, 2, 16);
+        foe.moveTo(owner.getX() + 2, owner.getY(), owner.getZ() + 2);
+        return foe;
     }
 }
