@@ -334,7 +334,8 @@ final class CompanionEquipment {
      */
     void putBackOn(net.minecraft.world.entity.item.ItemEntity fell) {
         String was = fell.getPersistentData().getString(CompanionBag.WORN);
-        if (was.isEmpty() || c.inventoryViewers > 0) return;
+        if (was.isEmpty() || c.inventoryViewers > 0 || !fell.getPersistentData().hasUUID(CompanionBag.BELONGINGS)
+                || !fell.getPersistentData().getUUID(CompanionBag.BELONGINGS).equals(c.getOwnerId())) return;
         EquipmentSlot slot = EquipmentSlot.byName(was);
         ItemStack worn = c.getItemBySlot(slot);
         if (!worn.isEmpty() && (!(worn.getItem() instanceof net.minecraft.world.item.ArmorItem) || equipmentScore(worn, slot) >= equipmentScore(fell.getItem(), slot)
