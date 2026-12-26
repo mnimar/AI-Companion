@@ -1051,7 +1051,7 @@ public final class CompanionWork {
     void finish(CompanionActionResult result) {
         if (foundation.resumeAfterGathering(result) || oreMining.endsWithWhatWasMined(result)) return;
         // A round of getting what a building lacks that came to nothing is told to the player at the end, with the rest: back to the building.
-        if (job == Job.HOUSE && templateJob && templateHouse.gathering() && CompanionHouseOrders.shortRound(phase, result)) { afterStone = null; phase = Phase.BUILD; resetTarget(); return; }
+        if (job == Job.HOUSE && (templateJob ? templateHouse : house).windows.roundOver(phase, result)) { afterStone = null; phase = Phase.BUILD; resetTarget(); return; }
         // The diamond goal reads from the evidence what went into the chests of the home (a reload mid-store loses it: the result is not saved).
         if (chests.homeOnly && job == Job.STORE && result.evidence() == null) result = result.withEvidence(homeStoreEvidence());
         if (job == Job.FARM) result = farming.sowing.ended(result); owner.goals().skillCompleted(result.evidence());

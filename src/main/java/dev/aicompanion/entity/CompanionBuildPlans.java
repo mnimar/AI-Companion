@@ -56,6 +56,8 @@ public final class CompanionBuildPlans {
     private boolean acceptPlayerBlocks = true;
     private boolean useChests = true;
     private int chestRadius = DEFAULT_CHEST_RADIUS;
+    /** The player's switch: panes and glass for windows are made of sand (CompanionHouseWindows, CompanionHouseMaterials). */
+    boolean makesGlass = true;
 
     CompanionBuildPlans(CompanionEntity owner) {
         this.owner = owner;
@@ -112,6 +114,15 @@ public final class CompanionBuildPlans {
     }
 
     int chestRadius() { return chestRadius; }
+
+    public static void makeGlass(CompanionEntity owner, boolean enabled) { owner.work.buildPlans.makesGlass = enabled; }
+
+    /** The plank house has no confirmed site, so its windows take from the chests round it by the same rules. */
+    CompanionHouse.Result fetchNearby(ServerLevel level, BlockPos center, Map<Item, Integer> need) {
+        return useChests ? storage.fetch(level, center, need, chestRadius) : null;
+    }
+
+    void resetNearby() { storage.reset(); }
 
     boolean hasChest(Site site) { return useChests && contains(site); }
 
