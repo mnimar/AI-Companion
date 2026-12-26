@@ -53,8 +53,13 @@ public final class CompanionWoodFartherTests {
         ServerPlayer p = goal(h, c);
         double[] farthest = {0};
         long[] resumed = {0};
-        h.onEachTick(() -> farthest[0] = Math.max(farthest[0], walked(c, start)));
+        boolean[] spoke = {false};
+        h.onEachTick(() -> {
+            farthest[0] = Math.max(farthest[0], walked(c, start));
+            spoke[0] |= c.getLastTaskResult().contains("с дровами");
+        });
         h.succeedWhen(() -> {
+            h.assertTrue(!spoke[0], "Said he carries wood with none");
             var goal = CompanionAgenda.goal(h.getLevel().getServer(), p.getUUID());
             h.assertTrue(goal.state() == CompanionAgenda.State.BLOCKED, "Not stopped: " + report(h, p, c));
             h.assertTrue(goal.reason().contains("отходил на"), "No distance: " + report(h, p, c));
@@ -119,6 +124,84 @@ public final class CompanionWoodFartherTests {
         });
     }
 
+    /**
+     * A wall across the first way, and him well out in the open: the search for a route that way takes several ticks. Asked for again only
+     * after it had been dropped, it never ended and he stood where he was.
+     */
+    @GameTest(template = "large_search", batch = "wood_farther", skyAccess = true, timeoutTicks = 4800)
+    public static void aSearchThatTakesTicksStillSetsOut(GameTestHelper h) {
+        CompanionEntity c = meadow(h);
+        for (int z = 5; z < 123; z++) for (int y = 1; y < 5; y++) h.setBlock(new BlockPos(58, y, z), Blocks.BEDROCK);
+        var middle = h.absolutePos(new BlockPos(40, 1, 50));
+        c.teleportTo(middle.getX() + .5, middle.getY(), middle.getZ() + .5);
+        tree(h, 40, 118);
+        ServerPlayer p = goal(h, c);
+        h.succeedWhen(() -> h.assertTrue(state(h, p) == CompanionAgenda.State.COMPLETED, "No sword: " + report(h, p, c)));
+    }
+
+    @AfterBatch(batch = "wood_houses") public static void housesOver(ServerLevel level) { CompanionFixtureCleanup.afterAtomicTests(level); }
+
+    /** Two log houses come into sight before the tree does: neither is a tree, and neither costs him one of his walks. */
+    @GameTest(template = "large_search", batch = "wood_houses", skyAccess = true, timeoutTicks = 4800)
+    public static void housesOnTheWayDoNotUseUpTheWalks(GameTestHelper h) {
+        CompanionEntity c = meadow(h);
+        house(h, 78, 40);
+        house(h, 92, 52);
+        tree(h, 100, 70);
+        ServerPlayer p = goal(h, c);
+        h.succeedWhen(() -> h.assertTrue(state(h, p) == CompanionAgenda.State.COMPLETED, "No sword: " + report(h, p, c)));
+    }
+
+    /** Stopped twice on the way, «продолжай» sends him on: a walk he did not finish is not a walk that found nothing. */
+    @GameTest(template = "large_search", batch = "wood_farther", skyAccess = true, timeoutTicks = 6000)
+    public static void walksCutShortDoNotGiveTheSearchUp(GameTestHelper h) {
+        CompanionEntity c = meadow(h);
+        tree(h, 100, 70);
+        BlockPos start = c.blockPosition();
+        ServerPlayer p = goal(h, c);
+        int[] stops = {0};
+        h.onEachTick(() -> {
+            if (stops[0] >= 2 || walked(c, start) < 20 + 20 * stops[0]) return;
+            stops[0]++;
+            h.assertTrue(CompanionEvents.executeAction(p, "stop", "", 1).success(), "Not stopped");
+            h.assertTrue(CompanionAgenda.resume(p, c).success(), "Not resumed");
+        });
+        h.succeedWhen(() -> h.assertTrue(stops[0] == 2 && state(h, p) == CompanionAgenda.State.COMPLETED, "Stops " + stops[0] + ": " + report(h, p, c)));
+    }
+
+    /** The bag fills far out: he still comes back to where he set out from. */
+    @GameTest(template = "large_search", batch = "wood_none", skyAccess = true, timeoutTicks = 3000)
+    public static void aFullBagFarOutBringsHimBack(GameTestHelper h) {
+        CompanionEntity c = meadow(h);
+        BlockPos start = c.blockPosition();
+        ServerPlayer p = goal(h, c);
+        boolean[] filled = {false};
+        h.onEachTick(() -> {
+            if (!filled[0]) {
+                if (walked(c, start) < 70) return;
+                filled[0] = true;
+                for (int slot = 0; slot < c.getContainerSize(); slot++) if (c.getItem(slot).isEmpty()) c.setItem(slot, new ItemStack(Items.COBBLESTONE, 64));
+                return;
+            }
+            if (c.hasActiveWorkOrder()) return;
+            h.assertTrue(walked(c, start) < 45, "Left out there: " + walked(c, start) + " " + report(h, p, c));
+            h.succeed();
+        });
+    }
+
+    /** Wood for a shovel he can do without is no reason to go far: he digs the gravel for his flint by hand. */
+    @GameTest(template = "large_search", batch = "wood_none", skyAccess = true, timeoutTicks = 4800)
+    public static void woodForAShovelIsNotWorthTheWalk(GameTestHelper h) {
+        CompanionEntity c = meadow(h);
+        CompanionReadyFoodTests.kit(c, 16);
+        c.setItem(3, new ItemStack(Items.IRON_INGOT));
+        for (int x = 16; x < 22; x++) for (int z = 8; z < 14; z++) h.setBlock(new BlockPos(x, 1, z), Blocks.GRAVEL);
+        ServerPlayer p = owner(h, c);
+        h.assertTrue(CompanionEvents.executeAction(p, "pursue_goal", "prepare_nether", 1).success(), "Goal not accepted");
+        double[] farthest = farthest(h, c);
+        h.succeedWhen(() -> h.assertTrue(state(h, p) == CompanionAgenda.State.COMPLETED && farthest[0] < 45, "Went " + farthest[0] + " " + report(h, p, c)));
+    }
+
     @AfterBatch(batch = "wood_night") public static void nightOver(ServerLevel level) { level.setDayTime(1000); CompanionFixtureCleanup.afterAtomicTests(level); }
 
     /** At night the goal waits instead of stopping, and in the morning he looks farther. */
@@ -174,6 +257,14 @@ public final class CompanionWoodFartherTests {
         for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++)
             h.setBlock(new BlockPos(x + dx, 4, z + dz), Blocks.OAK_LEAVES.defaultBlockState().setValue(LeavesBlock.PERSISTENT, true));
         for (int y = 1; y <= 4; y++) h.setBlock(new BlockPos(x, y, z), Blocks.OAK_LOG);
+    }
+
+    /** A hut of log posts with plank walls between them: a building, not trees. */
+    private static void house(GameTestHelper h, int x, int z) {
+        for (int y = 1; y <= 3; y++) for (int dx = 0; dx <= 2; dx++) for (int dz = 0; dz <= 2; dz++) {
+            if (dx == 1 && dz == 1) continue;
+            h.setBlock(new BlockPos(x + dx, y, z + dz), dx == 1 || dz == 1 ? Blocks.OAK_PLANKS : Blocks.OAK_LOG);
+        }
     }
 
     /**

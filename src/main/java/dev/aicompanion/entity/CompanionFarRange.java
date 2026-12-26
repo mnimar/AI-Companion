@@ -8,7 +8,10 @@ import net.minecraft.world.level.pathfinder.Path;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -24,29 +27,41 @@ public final class CompanionFarRange {
     static final int LIMIT = 128;
     /** A way is worth taking if a route of this long gets at least this far; two walks: one out, one the other way. */
     private static final int PROBE = 32, ADVANCE = 24, WALKS = 2, ARRIVED = 8, NEAR_HOME = 32;
+    /** A walk cut short (a fight, «стоп», a sighting that came to nothing) is not one of the two, but he sets out this often at the most. */
+    private static final int DEPARTURES = 6;
     private static final int SPENT_TICKS = 20 * 60 * 10, SAME_HUNT_TICKS = 20 * 60 * 5;
     private final CompanionWork w;
     /** The order's own conditions, the one for setting out apart (asked only then), and his words. */
     private final BooleanSupplier eligible, mayLeave;
-    private final String leaving, homeward;
-    private final Supplier<String> outward;
+    private final String leaving;
+    private final Supplier<String> outward, homeward;
+    /** What is searched for: what one search saw and gave up says nothing of a search for another thing. */
+    private final Supplier<Object> sought;
     /** Where the search began and the walk under way; {@code back}: he is on his way home to it. */
     private BlockPos origin, target;
     private boolean back, lost;
-    private int walks;
+    /** Walks taken to their end with nothing found, and all the times he set out. */
+    private int walks, departures;
     private long task = -1, seen;
-    /** Where walks went and found nothing, and where a hunt last gave the whole range up. Not saved: a reload looks anew. */
-    private final List<BlockPos> looked = new ArrayList<>();
-    private BlockPos spentAt;
-    private long spentUntil;
-    /** The farthest he got from where the search began, and whether the night kept him from setting out (the goal then waits). */
-    private int reached;
-    private boolean night;
+    /** Where walks went and found nothing, and where a search last gave the whole range up, how far out it got. Not saved: a reload looks anew. */
+    private static final class Memory {
+        final List<BlockPos> looked = new ArrayList<>();
+        BlockPos spentAt;
+        long spentUntil;
+        int reached;
+    }
+    private final Map<Object, Memory> memories = new HashMap<>();
+    private Object current = "";
+    private Memory memory = new Memory();
+    /** Seen on this search and found to be of no use: it ends no walk again. */
+    private final java.util.Set<BlockPos> dismissed = new HashSet<>();
+    /** Whether the night kept him from setting out (the goal then waits), and whether the way out is still being searched. */
+    private boolean night, asking;
     /** «За едой и деревом уходит дальше». */
     private boolean on = true;
 
-    CompanionFarRange(CompanionWork w, BooleanSupplier eligible, BooleanSupplier mayLeave, String leaving, Supplier<String> outward, String homeward) {
-        this.w = w; this.eligible = eligible; this.mayLeave = mayLeave; this.leaving = leaving; this.outward = outward; this.homeward = homeward;
+    CompanionFarRange(CompanionWork w, BooleanSupplier eligible, BooleanSupplier mayLeave, Supplier<Object> sought, String leaving, Supplier<String> outward, Supplier<String> homeward) {
+        this.w = w; this.eligible = eligible; this.mayLeave = mayLeave; this.sought = sought; this.leaving = leaving; this.outward = outward; this.homeward = homeward;
     }
 
     /** One switch for both searches. */
@@ -62,16 +77,19 @@ public final class CompanionFarRange {
     private void sync(ServerLevel level) {
         // An order of the player, a deed of his own and another world are no part of the goal's walk: nothing is kept for them.
         if (!applies(level)) {
-            origin = target = null; back = lost = false; walks = 0;
+            origin = target = null; back = lost = false; walks = departures = 0;
             return;
         }
+        Object what = sought.get();
+        if (!what.equals(current)) { current = what; origin = target = null; back = lost = false; walks = departures = 0; }
+        memory = memories.computeIfAbsent(what, unused -> new Memory());
         // Taken far from where it began (by the player, by a death): that place is no longer his to go back to.
-        if (origin != null && flat(origin, w.owner.blockPosition()) > 2 * LIMIT) { origin = target = null; walks = 0; }
+        if (origin != null && flat(origin, w.owner.blockPosition()) > 2 * LIMIT) { origin = target = null; walks = departures = 0; }
         long now = level.getGameTime();
         if (task != w.taskId) {
             task = w.taskId; target = null; back = lost = false;
             if (now - seen > SAME_HUNT_TICKS) origin = null;
-            if (origin == null) walks = 0;
+            if (origin == null) walks = departures = 0;
         }
         seen = now;
     }
@@ -81,54 +99,75 @@ public final class CompanionFarRange {
         sync(level);
         if (origin == null) return false;
         if (target != null) {
-            if (level.getGameTime() % 20 == 0 && sighted.getAsBoolean()) {
+            if (sighted.getAsBoolean()) {
                 target = null; w.owner.travel().reset();
                 return false;
             }
             if (!level.isNight() && step(target)) return true;
             // A walk the night cut short is still to be taken.
-            if (!level.isNight()) looked.add(target);
+            if (!level.isNight()) { memory.looked.add(target); walks++; }
             target = null; w.owner.travel().reset();
             return false;
         }
-        return back && goHome();
+        return back && goHome(true);
     }
 
     /** The order has what it wanted: true while he walks back to where the search began. */
-    boolean home() {
+    boolean home() { return walkBack(true); }
+
+    /** The order can do no more out here (a full bag, its time is up): back as at its end, without waiting for what lies on the ground. */
+    boolean turnBack() { return walkBack(false); }
+
+    private boolean walkBack(boolean loot) {
+        if (origin == null || !(w.owner.level() instanceof ServerLevel level)) return false;
+        sync(level);
         if (origin == null) return false;
-        boolean going = goHome();
-        if (!going) { origin = null; walks = 0; }
+        target = null;
+        boolean going = goHome(loot);
+        if (!going) { origin = null; walks = departures = 0; }
         return going;
     }
 
     /** Nothing to be had where he stands: true when he goes on (or home) instead of ending the order. */
     boolean farther(ServerLevel level) {
+        asking = false;
         sync(level);
         if (!applies(level) || !mayLeave.getAsBoolean()) return false;
         // A night is no search: by day the ways are asked anew.
-        if (level.isNight()) { walks = 0; spentUntil = 0; this.night |= nearTheSky(level); }
+        if (level.isNight()) { walks = departures = 0; memory.spentUntil = 0; this.night |= nearTheSky(level); }
         if (origin == null) {
-            if (spentAt != null && level.getGameTime() < spentUntil && flat(spentAt, w.owner.blockPosition()) < LIMIT) return false;
+            if (gaveUpHere(level)) return false;
             // What was looked at is forgotten with the search that gave it up.
-            if (spentUntil != 0 && level.getGameTime() >= spentUntil) looked.clear();
-            origin = w.owner.blockPosition(); walks = 0; reached = 0; lost = false;
+            if (memory.spentUntil != 0 && level.getGameTime() >= memory.spentUntil) memory.looked.clear();
+            origin = w.owner.blockPosition(); walks = departures = 0; memory.reached = 0; lost = false; dismissed.clear();
         }
         if (!level.isNight() && nearTheSky(level)) {
-            while (walks < WALKS) {
+            while (walks < WALKS && departures < DEPARTURES) {
                 BlockPos to = choose(level);
-                if (to == BUSY) return true;
+                if (to == BUSY) { asking = true; return true; }
                 if (to == null) break;
-                if (walks++ == 0) w.owner.autonomySay(leaving);
+                if (departures++ == 0) w.owner.autonomySay(leaving);
                 target = to;
                 return true;
             }
         }
-        if (walks > 0) { spentAt = origin; spentUntil = level.getGameTime() + SPENT_TICKS; }
-        boolean going = goHome();
+        if (departures > 0 && !level.isNight()) { memory.spentAt = origin; memory.spentUntil = level.getGameTime() + SPENT_TICKS; }
+        boolean going = goHome(true);
         // The search is over: the next one starts where he then stands, not where this one did.
         if (!going) origin = null;
         return going;
+    }
+
+    /** The way out is still being searched: the order asks again next tick, for a route's search left alone is dropped. */
+    boolean asking() { return asking; }
+
+    /** Logs or the like seen and found to be of no use. */
+    void dismiss(java.util.Collection<BlockPos> useless) { dismissed.addAll(useless); }
+
+    boolean dismissed(BlockPos pos) { return dismissed.contains(pos); }
+
+    private boolean gaveUpHere(ServerLevel level) {
+        return memory.spentAt != null && level.getGameTime() < memory.spentUntil && flat(memory.spentAt, w.owner.blockPosition()) < LIMIT;
     }
 
     /** Under the sky, or under a roof or a shallow overhang: the route out is judged by the search. Not from down a cave. */
@@ -138,12 +177,11 @@ public final class CompanionFarRange {
     }
 
     /** The tail of the report of a search that found nothing: whether he went to look farther. */
-    String note() { return walks > 0 ? " Ходил и подальше." : ""; }
+    String note() { return departures > 0 ? " Ходил и подальше." : ""; }
 
     /** As {@link #note}, with how far he got; also while a search given up not long ago is not repeated. */
     String farNote(ServerLevel level) {
-        boolean gaveUp = spentAt != null && level.getGameTime() < spentUntil && flat(spentAt, w.owner.blockPosition()) < LIMIT;
-        return applies(level) && (walks > 0 || gaveUp) ? " Ходил искать и подальше, отходил на " + reached + " блоков." : "";
+        return applies(level) && (departures > 0 || gaveUpHere(level)) ? " Ходил искать и подальше, отходил на " + CompanionWorkItems.blocks(memory.reached) + "." : "";
     }
 
     void newStep() { night = false; }
@@ -151,10 +189,10 @@ public final class CompanionFarRange {
     /** The night kept him from looking farther in this step of the goal. */
     boolean heldByNight() { return night; }
 
-    private boolean goHome() {
+    private boolean goHome(boolean loot) {
         if (lost || flat(origin, w.owner.blockPosition()) <= NEAR_HOME) { back = false; return false; }
         // What he got still lies where it fell: it is picked up first.
-        if (w.owner.hasPendingLoot()) return true;
+        if (loot && w.owner.hasPendingLoot()) return true;
         back = true;
         if (step(origin)) return true;
         lost = flat(origin, w.owner.blockPosition()) > NEAR_HOME;
@@ -167,8 +205,8 @@ public final class CompanionFarRange {
         if (flat(to, w.owner.blockPosition()) <= ARRIVED) return false;
         w.progressed();
         w.orderProgressTime = w.owner.level().getGameTime();
-        if (!back) reached = Math.max(reached, (int) flat(origin, w.owner.blockPosition()));
-        w.owner.workStatus(back ? homeward : outward.get());
+        if (!back) memory.reached = Math.max(memory.reached, (int) flat(origin, w.owner.blockPosition()));
+        w.owner.workStatus(back ? homeward.get() : outward.get());
         return w.route.legs(to, ARRIVED) == CompanionTravel.Step.WALKING;
     }
 
@@ -184,17 +222,17 @@ public final class CompanionFarRange {
             ends.add(origin.offset((int) Math.round(way[0] * scale), 0, (int) Math.round(way[1] * scale)));
         }
         // A stable sort: with nothing looked at yet they go as listed.
-        ends.sort(Comparator.comparingDouble((BlockPos end) -> -looked.stream().mapToDouble(old -> flat(old, end)).min().orElse(1e9)));
+        ends.sort(Comparator.comparingDouble((BlockPos end) -> -memory.looked.stream().mapToDouble(old -> flat(old, end)).min().orElse(1e9)));
         BlockPos from = w.owner.blockPosition();
         for (BlockPos end : ends) {
             double far = flat(from, end);
-            if (far < ADVANCE || looked.stream().anyMatch(old -> flat(old, end) < 16)) continue;
+            if (far < ADVANCE || memory.looked.stream().anyMatch(old -> flat(old, end) < 16)) continue;
             int x = from.getX() + (int) Math.round((end.getX() - from.getX()) * PROBE / far), z = from.getZ() + (int) Math.round((end.getZ() - from.getZ()) * PROBE / far);
             if (!level.hasChunk(x >> 4, z >> 4)) continue;
             Path path = nav.search(Set.of(new BlockPos(x, level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), z)), 1);
             if (path == CompanionNavigation.BUSY) return BUSY;
             if (path != null && path.getEndNode() != null && flat(from, path.getEndNode().asBlockPos()) >= ADVANCE) return end;
-            looked.add(end);
+            memory.looked.add(end);
         }
         return null;
     }

@@ -136,6 +136,7 @@ final class CompanionGatherGoals {
             elapsedTicks++;
             if (c.actionAnimation() != 0 && !c.temporaryPillar.isActive() && !c.temporaryPillar.isRecovering()) return;
             if (elapsedTicks > 20 * 180) {
+                if (!CompanionAway.ownerGone(c) && c.gathering.range().turnBack()) return;
                 c.gathering.treesHeld = drivenOff;
                 finish(c.gathering.treesHeld ? CompanionGathering.TREES_HELD : "Не успел закончить сбор древесины, попробуем позже.");
                 return;
@@ -149,7 +150,7 @@ final class CompanionGatherGoals {
             if (!c.onGround() && !c.isInWater() && !c.temporaryPillar.isActive()) return;
             // Marathon 23.10: with the bag full to the last slot he went from log to log, «не удалось сломать, пропускаю», and never
             // said why. A player sees the full bag first: said at once, nothing thrown away.
-            if (!c.hasRoomForLogs()) { finish(CompanionEntity.FULL_BAG_FOR_LOGS); return; }
+            if (!c.hasRoomForLogs()) { if (!c.gathering.range().turnBack()) finish(CompanionEntity.FULL_BAG_FOR_LOGS); return; }
             if (retryDelay > 0) {
                 retryDelay--;
                 return;
@@ -185,7 +186,7 @@ final class CompanionGatherGoals {
                 if (treeSearching) return;
                 // The tree is down and its drops are in the bag: its stumps get their saplings before the next tree or the report.
                 if (c.replant.tick()) return;
-                if (noRoom && c.logsRemaining > 0 && heldByFoes.isEmpty()) { finish(CompanionEntity.FULL_BAG_FOR_LOGS); return; }
+                if (noRoom && c.logsRemaining > 0 && heldByFoes.isEmpty()) { if (!c.gathering.range().turnBack()) finish(CompanionEntity.FULL_BAG_FOR_LOGS); return; }
                 if (c.logsRemaining == 0 && currentTreeLogs.isEmpty()) {
                     if (c.gathering.range().home()) return;
                     String accessNote = unreachableLogs.isEmpty() ? "Текущее дерево закончил." : "До части брёвен не удалось добраться, поэтому оставил их.";
@@ -195,7 +196,16 @@ final class CompanionGatherGoals {
                     c.getEntityData().set(CompanionEntity.DATA_LAST_TASK_RESULT, heldByFoes.isEmpty() ? "Бревно лежит у врагов, пережду и подберу."
                             : "У дерева слишком много врагов, пережду и попробую снова.");
                 } else if (++noLogsTicks >= 100) {
-                    if (c.gathering.range().farther((ServerLevel) c.level())) { noLogsTicks = 0; return; }
+                    var range = c.gathering.range();
+                    if (range.farther((ServerLevel) c.level())) {
+                        // What was judged here and will not do ends no walk again; what the foes hold is not judged.
+                        if (!range.asking()) {
+                            range.dismiss(builtLogs);
+                            for (BlockPos log : unreachableLogs) if (!heldByFoes.contains(log)) range.dismiss(List.of(log));
+                        }
+                        noLogsTicks = range.asking() ? 99 : 0;
+                        return;
+                    }
                     c.gathering.noTreeFound = gathered == 0; finish((kind != null ? (gathered == 0 ? unreachableLogs.isEmpty() ? kind.none() : kind.outOfReach()
                         : "Сбор завершён раньше цели: срубил " + gathered + " из " + c.requestedLogs + " брёвен " + kind.genitive()
                         + (unreachableLogs.isEmpty() ? ", больше рядом не нашёл. " : ", до остальных не добрался. ") + "У меня в сумке: " + c.getStoredItemsSummary() + ".")
@@ -307,10 +317,17 @@ final class CompanionGatherGoals {
             }
         }
 
-        /** A log he would go for is in sight from where he now is. */
+        private final CompanionLogSearch.Glance glance = new CompanionLogSearch.Glance();
+
+        /** A log he would go for is in sight from where he now is: looked for a little each tick. */
         private boolean seesLogs() {
-            return CompanionLogSearch.find((ServerLevel) c.level(), c.blockPosition(), CompanionLogSearch.radius(c), logBlocks()).stream()
-                    .anyMatch(log -> !unreachableLogs.contains(log) && !builtLogs.contains(log) && c.leashAllows(log) && c.gathering.hasRoomFor(c.level().getBlockState(log)));
+            var range = c.gathering.range();
+            BlockPos log = glance.look((ServerLevel) c.level(), c.blockPosition(), logBlocks(), pos -> !range.dismissed(pos) && !unreachableLogs.contains(pos)
+                    && !builtLogs.contains(pos) && !c.autonomy.chopHelp.players(pos) && c.leashAllows(pos) && c.gathering.hasRoomFor(c.level().getBlockState(pos)));
+            if (log == null) return false;
+            // The one seen is among those he chooses from, though he has not come far since he last looked round.
+            if (searchCandidates != null) searchCandidates.add(log);
+            return true;
         }
 
         private void tryClimbing() {

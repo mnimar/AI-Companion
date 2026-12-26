@@ -21,6 +21,47 @@ public final class CompanionLogSearch {
         return c.getOwnerId() != null && CompanionAgenda.running(c.getOwnerId()) ? Math.max(c.getSearchRadius(), GOAL_RADIUS) : c.getSearchRadius();
     }
 
+    /**
+     * A look for one log within {@link #GOAL_RADIUS}, a little each tick, for a walk: no list and no sorting, and the first that will do ends
+     * it. A tick passes over {@link #CHUNKS} chunks at the most and reads one section with logs in its palette. Loaded chunks only.
+     */
+    static final class Glance {
+        private static final int CHUNKS = 8;
+        private BlockPos from;
+        private int chunkIndex, sectionIndex;
+
+        BlockPos look(ServerLevel level, BlockPos origin, net.minecraft.tags.TagKey<net.minecraft.world.level.block.Block> tag, java.util.function.Predicate<BlockPos> wanted) {
+            if (from == null) { from = origin.immutable(); chunkIndex = sectionIndex = 0; }
+            int west = (from.getX() - GOAL_RADIUS) >> 4, north = (from.getZ() - GOAL_RADIUS) >> 4;
+            int wide = ((from.getX() + GOAL_RADIUS) >> 4) - west + 1, deep = ((from.getZ() + GOAL_RADIUS) >> 4) - north + 1;
+            int minY = Math.max(level.getMinBuildHeight(), from.getY() - 16), maxY = Math.min(level.getMaxBuildHeight() - 1, from.getY() + 48);
+            int lowest = level.getSectionIndex(minY), highest = level.getSectionIndex(maxY);
+            var pos = new BlockPos.MutableBlockPos();
+            for (int passed = 0; passed < CHUNKS && chunkIndex < wide * deep; passed++, chunkIndex++, sectionIndex = 0) {
+                int cx = west + chunkIndex % wide, cz = north + chunkIndex / wide;
+                var chunk = level.getChunkSource().getChunkNow(cx, cz);
+                if (chunk == null) continue;
+                for (int index = Math.max(lowest, sectionIndex); index <= highest; index++) {
+                    var section = chunk.getSection(index);
+                    if (section.hasOnlyAir() || !section.maybeHas(state -> state.is(tag))) continue;
+                    int bottom = level.getSectionYFromSectionIndex(index) << 4;
+                    for (int y = Math.max(bottom, minY); y <= Math.min(bottom + 15, maxY); y++) for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) {
+                        if (!section.getBlockState(x, y & 15, z).is(tag)) continue;
+                        pos.set((cx << 4) + x, y, (cz << 4) + z);
+                        long dx = pos.getX() - from.getX(), dz = pos.getZ() - from.getZ();
+                        if (dx * dx + dz * dz > (long) GOAL_RADIUS * GOAL_RADIUS || !wanted.test(pos)) continue;
+                        from = null;
+                        return pos.immutable();
+                    }
+                    sectionIndex = index + 1;
+                    return null;
+                }
+            }
+            if (chunkIndex >= wide * deep) from = null;
+            return null;
+        }
+    }
+
     public static List<BlockPos> find(ServerLevel level, BlockPos origin, int radius) { return find(level, origin, radius, BlockTags.LOGS); }
 
     /** The logs of the tag joined to {@code seed} (diagonals too) within 12 blocks sideways and 24 up or down, at most 512, in the order they were reached: one tree, or one building's wall. */
