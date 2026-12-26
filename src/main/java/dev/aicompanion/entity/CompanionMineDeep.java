@@ -46,10 +46,11 @@ public final class CompanionMineDeep {
         kept = count;
     }
 
-    /** The stairs and tunnels as they were, if the mine still ends where it was cut; either way nothing is kept after. */
+    /** The stairs and tunnels as they were, if the mine still goes through where it was cut (its base may have moved on since); either way nothing is kept after. */
     boolean putBack(List<BlockPos> mine, List<CompanionMineSite.Tunnel> off) {
-        boolean fits = at != null && mine.size() == kept && mine.get(kept - 1).equals(at);
+        boolean fits = putBackFits(mine);
         if (fits) {
+            mine.subList(kept, mine.size()).clear();
             mine.addAll(stands);
             off.clear();
             off.addAll(tunnels);
@@ -63,6 +64,9 @@ public final class CompanionMineDeep {
         return at != null && at.equals(foot) && !stands.isEmpty()
                 && (stands.get(0).equals(foot.relative(way)) || stands.get(0).equals(foot.relative(way).below()));
     }
+
+    /** For GameTests: stairs are put aside and the mine still goes through where it was cut. */
+    public boolean putBackFits(List<BlockPos> mine) { return at != null && mine.size() >= kept && mine.get(kept - 1).equals(at); }
 
     void save(CompoundTag mine) {
         if (at == null) return;

@@ -100,6 +100,60 @@ public final class CompanionIronLevelTests {
                 && !s.c.mineSite().tunnels().isEmpty(), "No mine of iron's own yet: entrance " + rel(h, s.c.mineSite().entrance()).toShortString() + " | " + s.c.getLastTaskResult()));
     }
 
+    /** The tunnels' base moved on: flat stands at iron's level are no stairs to cut, the next trip goes on from them, and the deep stairs are kept. */
+    @GameTest(template = "marathon_cave", timeoutTicks = TIMEOUT)
+    public static void aMovedBaseIsNotCutForTheNextIronTrip(GameTestHelper h) {
+        Scene s = deepMine(h);
+        iron(h, s.stairs);
+        start(h, s.c);
+        int[] moved = {0};
+        h.succeedWhen(() -> {
+            if (moved[0] == 0) {
+                got(h, s.c);
+                h.assertTrue(!s.c.isWorking() && !s.c.isGatheringTask(), "Still working");
+                var site = s.c.mineSite();
+                BlockPos foot = site.foot();
+                for (int k = 1; k <= 6; k++) for (BlockPos cell : new BlockPos[]{foot.east(k), foot.east(k).above()})
+                    h.getLevel().setBlock(cell, Blocks.AIR.defaultBlockState(), 2 | 16);
+                h.assertTrue(site.rebase(6, net.minecraft.core.Direction.EAST), "Base not moved");
+                moved[0] = site.stands().size();
+                for (int slot = 0; slot < s.c.getContainerSize(); slot++) if (s.c.getItem(slot).is(Items.RAW_IRON)) s.c.setItem(slot, net.minecraft.world.item.ItemStack.EMPTY);
+                for (int k = 3; k <= 3 + WANTED; k++) for (BlockPos ore : new BlockPos[]{foot.east(6 + k), foot.east(6).north(k), foot.east(6).south(k)})
+                    h.getLevel().setBlock(ore, Blocks.IRON_ORE.defaultBlockState(), 2 | 16);
+                start(h, s.c);
+            }
+            h.assertTrue(s.c.mineSite().stands().size() >= moved[0], "The moved base was cut off: " + s.c.mineSite().stands().size() + " of " + moved[0]);
+            got(h, s.c);
+            h.assertTrue(!s.c.isWorking() && !s.c.isGatheringTask(), "Still working");
+            h.assertTrue(s.c.mineSite().deep().putBackFits(s.c.mineSite().stands()), "The deep stairs are forgotten");
+        });
+    }
+
+    /** Iron in the wall of the tunnel's other lane is taken, as a diamond there is. */
+    @GameTest(template = "marathon_cave", timeoutTicks = TIMEOUT)
+    public static void ironInTheOtherLanesWallIsTaken(GameTestHelper h) {
+        Scene s = deepMine(h);
+        BlockPos step = step(h, s.stairs);
+        for (int k = 3; k <= 3 + WANTED; k++) h.getLevel().setBlock(step.west(k).north(2), Blocks.IRON_ORE.defaultBlockState(), 2 | 16);
+        start(h, s.c);
+        h.succeedWhen(() -> got(h, s.c));
+    }
+
+    /** A bag full of rock kept for plugs, nothing else to throw: one stack goes for the iron the trip is after, as for a diamond. */
+    @GameTest(template = "marathon_cave", timeoutTicks = TIMEOUT)
+    public static void roomIsMadeForTheIronOfAnIronTrip(GameTestHelper h) {
+        Scene s = deepMine(h);
+        BlockPos step = step(h, s.stairs);
+        for (int k = 3; k <= 3 + WANTED; k++) h.getLevel().setBlock(step.west(k).north(2), Blocks.IRON_ORE.defaultBlockState(), 2 | 16);
+        for (int slot = 0; slot < s.c.getContainerSize(); slot++) if (s.c.getItem(slot).isEmpty()) s.c.setItem(slot, new net.minecraft.world.item.ItemStack(Items.TUFF, 64));
+        start(h, s.c);
+        h.succeedWhen(() -> got(h, s.c));
+    }
+
+    private static BlockPos step(GameTestHelper h, List<BlockPos> stairs) {
+        return stairs.stream().filter(stand -> stand.getY() == absolute(h, IRON_AT)).findFirst().orElseThrow();
+    }
+
     private record Scene(CompanionEntity c, List<BlockPos> stairs) { }
 
     /** His stairs go all the way down to the diamonds; iron's level is put at {@link #IRON_AT}. */
@@ -113,7 +167,7 @@ public final class CompanionIronLevelTests {
 
     /** Ore beside the way the tunnels of iron's level take: the stairs go north, so west of the step of that height. */
     private static void iron(GameTestHelper h, List<BlockPos> stairs) {
-        BlockPos step = stairs.stream().filter(stand -> stand.getY() == absolute(h, IRON_AT)).findFirst().orElseThrow();
+        BlockPos step = step(h, stairs);
         for (int k = 3; k <= 3 + WANTED; k++) h.getLevel().setBlock(step.west(k).north(), Blocks.IRON_ORE.defaultBlockState(), 2 | 16);
     }
 

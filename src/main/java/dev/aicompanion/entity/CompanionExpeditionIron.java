@@ -40,11 +40,11 @@ final class CompanionExpeditionIron {
         if (!trip(w) && !surfaceOnly) w.mine.takeBack(CompanionShaftPlan.targetFeetY(level.getMinBuildHeight()));
     }
 
-    /** The first stand of the mine at iron's level or below with stairs going on under it; -1 when there is none. */
+    /** The first stand of the mine at iron's level or below with stairs going down from it (not the flat of a base moved on); -1 when none. */
     private static int cut(CompanionWork w, ServerLevel level) {
         List<BlockPos> stands = w.mine.stands();
         if (!trip(w)) return -1;
-        for (int i = 0; i + 1 < stands.size(); i++) if (stands.get(i).getY() <= depth(w, level)) return i;
+        for (int i = 0; i + 1 < stands.size(); i++) if (stands.get(i).getY() <= depth(w, level) && stands.get(i + 1).getY() < stands.get(i).getY()) return i;
         return -1;
     }
 
