@@ -53,7 +53,10 @@ final class CompanionExpeditionOre {
     private final CompanionEntity owner;
     private final CompanionExpeditionDig dig;
     private final Set<BlockPos> skipped = new HashSet<>();
+    /** Ore beside the tunnel with no cell to stand at yet: looked at again once the tunnel or the stairs have gone on. */
+    private final Set<BlockPos> notYet = new HashSet<>();
     private BlockPos target;
+    private boolean beside;
     /** The target is walked to before it is mined. */
     private boolean walking;
     private Predicate<BlockPos> allowed = pos -> true;
@@ -79,11 +82,19 @@ final class CompanionExpeditionOre {
 
     void reset() {
         skipped.clear();
+        notYet.clear();
         target = null;
         walking = false;
         allowed = pos -> true;
         ticks = 0;
         scan = missedDiamond = false;
+    }
+
+    /** A block of the way was opened: a look is due, and what could not be reached before may be now. */
+    void advanced() {
+        skipped.removeAll(notYet);
+        notYet.clear();
+        scan = true;
     }
 
     /** One tick of mining the ore in sight. */
@@ -92,9 +103,10 @@ final class CompanionExpeditionOre {
             Mode looking = mode == Mode.TUNNEL ? Mode.NEAR : mode;
             target = find(level, looking);
             walking = looking != Mode.NEAR;
+            beside = false;
             if (target == null && mode == Mode.TUNNEL) {
                 target = findBesideTunnel(level);
-                walking = target != null;
+                walking = beside = target != null;
             }
             ticks = 0;
             if (target == null) {
@@ -106,7 +118,10 @@ final class CompanionExpeditionOre {
         if (++ticks > ORE_PATIENCE) { skip(); return Result.WORKING; }
         if (walking) {
             int reach = w.items.reachBlock(level, target, true);
-            if (reach < 0) skip();
+            if (reach < 0) {
+                if (beside) notYet.add(target);
+                skip();
+            }
             if (reach != 1) return Result.WORKING;
         }
         boolean diamond = level.getBlockState(target).is(BlockTags.DIAMOND_ORES);

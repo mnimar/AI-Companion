@@ -129,12 +129,15 @@ public final class CompanionIronLevelTests {
         });
     }
 
-    /** Iron in the wall of the tunnel's other lane is taken, as a diamond there is. */
+    /**
+     * Iron in the wall of the tunnel's other lane is taken, as a diamond there is: just as much as the trip is after, so none may be given
+     * up for good — the next cell of the wall shows through the hole of the last one before the tunnel has got there.
+     */
     @GameTest(template = "marathon_cave", timeoutTicks = TIMEOUT)
     public static void ironInTheOtherLanesWallIsTaken(GameTestHelper h) {
         Scene s = deepMine(h);
         BlockPos step = step(h, s.stairs);
-        for (int k = 3; k <= 3 + WANTED; k++) h.getLevel().setBlock(step.west(k).north(2), Blocks.IRON_ORE.defaultBlockState(), 2 | 16);
+        for (int k = 3; k < 3 + WANTED; k++) h.getLevel().setBlock(step.west(k).north(2), Blocks.IRON_ORE.defaultBlockState(), 2 | 16);
         start(h, s.c);
         h.succeedWhen(() -> got(h, s.c));
     }
