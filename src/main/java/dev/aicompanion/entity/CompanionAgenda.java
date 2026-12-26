@@ -495,6 +495,7 @@ public final class CompanionAgenda {
             night = pick.nightSteps(facts);
             c.autonomySay("Темнеет — спускаюсь, факелов хватит на начало.");
         }
+        if (CompanionAgendaMine.torchesCooking(goal, c, pick, facts)) { waiting(data, owner, goal, c, "жду, пока в печи дожарится уголь на факелы"); return; }
         List<Step> shield = pick.kind() == Kind.EXPEDITION && !goal.mineAsIs ? Milestone.shieldTrekSteps(facts) : List.of();
         if (!shield.isEmpty()) {
             goal.shieldTrek = true;
