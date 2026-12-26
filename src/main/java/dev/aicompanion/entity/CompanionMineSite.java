@@ -317,6 +317,7 @@ public final class CompanionMineSite {
         temporary.clear();
         refused.clear();
         forbidden.clear();
+        deep.clear();
     }
 
     public BlockPos entrance() { return entrance; }
@@ -359,6 +360,11 @@ public final class CompanionMineSite {
     }
 
     public List<Tunnel> tunnels() { return Collections.unmodifiableList(tunnels); }
+
+    private final CompanionMineDeep deep = new CompanionMineDeep();
+    public CompanionMineDeep deep() { return deep; }
+    void putAside(int count) { deep.putAside(stands, tunnels, count); }
+    void takeBack(int depth) { if (!deep.putBack(stands, tunnels) && entrance != null && foot().getY() > depth) tunnels.clear(); }
 
     /** The foot or the head of a cell of a tunnel off the stairs' foot. */
     boolean inTunnel(BlockPos pos) {
@@ -659,6 +665,7 @@ public final class CompanionMineSite {
         if (noCoalAbove) tag.putBoolean(NO_COAL_KEY, true);
         if (entrance == null) return;
         CompoundTag mine = new CompoundTag();
+        deep.save(mine);
         mine.putLong("Entrance", entrance.asLong());
         mine.putByte("Direction", (byte) stairDirection.get2DDataValue());
         mine.putLongArray("Stands", stands.stream().mapToLong(BlockPos::asLong).toArray());
@@ -754,6 +761,7 @@ public final class CompanionMineSite {
         CompoundTag mine = tag.getCompound(KEY);
         if (!mine.contains("Entrance", Tag.TAG_LONG)) return;
         entrance = BlockPos.of(mine.getLong("Entrance"));
+        deep.load(mine);
         stairDirection = Direction.from2DDataValue(mine.getByte("Direction"));
         for (long packed : mine.getLongArray("Stands")) if (stands.size() < MAX_STANDS) stands.add(BlockPos.of(packed));
         for (long packed : mine.getLongArray("Seals")) if (seals.size() < MAX_SEALS) seals.add(BlockPos.of(packed));

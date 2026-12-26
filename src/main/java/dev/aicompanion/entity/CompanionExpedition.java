@@ -314,6 +314,8 @@ final class CompanionExpedition {
         if (level.dimension() != Level.OVERWORLD || mine.exists() && !mine.buried() && CompanionShaftPlan.noDepth(level, mine.entrance())) { end(Ending.BLOCKED, level.dimension() != Level.OVERWORLD ? "Шахту копаю только в Верхнем мире." : CompanionShaftPlan.NO_DEPTH); return; }
         BlockPos here = owner.blockPosition();
         joining = joinedBelow = false;
+        CompanionExpeditionIron.begin(w, level, surfaceOnly);
+        if (CompanionExpeditionIron.entranceTooDeep(w) && leaveForSurface(level, "Железа так глубоко почти нет.", false)) return;
         // Nothing to dig with and nothing to make a pickaxe of: the walk down his stairs would end at their foot with the climb back.
         // Not in a pit under the ground (a restarted mine's entrance is the pit itself): there the climb for wood is the way, and ending here would repeat for ever.
         // Nor in a cave far from the stairs: a mine begun bare-handed there ends buried in a pit (run void-5 of 20261031); below the surface a worn iron pickaxe is still a pickaxe, for ore in sight.
@@ -335,6 +337,8 @@ final class CompanionExpedition {
             route.addAll(mine.stands());
             routeIndex = CompanionExpeditionRecord.nearest(route, here);
             if (routeIndex < 0 && CompanionExpeditionRecord.atTunnel(mine, here)) routeIndex = route.size() - 1;
+            CompanionExpeditionIron.Way way = CompanionExpeditionIron.way(w, level, route, routeIndex);
+            route = way.route(); routeIndex = way.index();
             boolean nearEntrance = here.distSqr(mine.entrance()) <= NEAR_ENTRANCE * NEAR_ENTRANCE;
             if (routeIndex < 0 && !nearEntrance && !mine.stands().isEmpty() && here.getY() < mine.entrance().getY() - CompanionMineSite.UNDERGROUND_DEPTH && !CompanionExpeditionRecord.underSky(level, here.above())) { joining = joinedBelow = true; stage = Stage.CHECK_NEAR; return; }
             if (routeIndex < 0 && onSurface) { stage = Stage.CHECK_NEAR; return; }
@@ -400,23 +404,17 @@ final class CompanionExpedition {
             if (backtrack.seal(level, sealCell)) sealCell = null;
             return;
         }
+        List<BlockPos> cutAt = CompanionExpeditionIron.arrive(w, level);
+        if (cutAt != null) { route = cutAt; routeIndex = route.size() - 1; }
         stand = route.get(routeIndex);
-        dir = facing();
+        dir = CompanionExpeditionIron.facing(route, w.mine.stairDirection());
         ore.scan = true;
         stage = reachedDepth(level) ? Stage.BRANCH : Stage.DESCEND;
         if (stage == Stage.BRANCH) enterBranch();
     }
 
-    /** The direction of the last way down: the last move of the route, the stairs' own while there is none. */
-    private Direction facing() {
-        if (route.size() < 2) return w.mine.stairDirection();
-        BlockPos before = route.get(route.size() - 2), last = route.get(route.size() - 1);
-        if (before.getX() == last.getX() && before.getZ() == last.getZ()) return w.mine.stairDirection();
-        return Direction.getNearest(last.getX() - before.getX(), 0, last.getZ() - before.getZ());
-    }
-
     private boolean reachedDepth(ServerLevel level) {
-        return stand.getY() <= CompanionShaftPlan.targetFeetY(level.getMinBuildHeight());
+        return stand.getY() <= CompanionExpeditionIron.depth(w, level);
     }
 
     private void descend() {
@@ -651,6 +649,8 @@ final class CompanionExpedition {
 
         w.mine.openTunnel(tunnel);
         head = w.mine.foot();
+        // Over the stairs put aside for iron there is no floor: that side stays a tunnel of no length.
+        if (w.mine.deep().stairsGo(head, tunnel)) { tunnel = null; return false; }
         return true;
     }
 
