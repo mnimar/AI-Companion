@@ -125,7 +125,7 @@ public final class CompanionCourse {
     private int thrown, aims;
     private boolean over;
     private int urged;
-    private final CompanionLagLine lagLine = new CompanionLagLine();
+    final CompanionLagLine lagLine = new CompanionLagLine();
     private String closed;
     /**
      * The player said to swim (the same way again from the shore where wide water stopped him): no water stops this walk. {@code shift}:
