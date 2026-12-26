@@ -612,47 +612,18 @@ public final class CompanionMineSite {
      */
     public int verify(ServerLevel level, BlockPos here) {
         if (entrance == null) return 0;
-        int near = here == null ? 0 : routeNear(here);
-        if (near == 0 && level.hasChunkAt(entrance) && !columnOpen(level, entrance)) {
+        int near = here == null ? 0 : CompanionMineStands.routeNear(entrance, stands, here);
+        if (near == 0 && level.hasChunkAt(entrance) && !CompanionMineStands.columnOpen(level, entrance, temporary)) {
             truncate(0);
         } else {
             int kept = Math.max(near - 1, 0);
-            while (kept < stands.size() && !closed(level, stands.get(kept), kept == 0 ? entrance : stands.get(kept - 1))) kept++;
+            while (kept < stands.size() && !CompanionMineStands.closed(level, stands.get(kept), kept == 0 ? entrance : stands.get(kept - 1), plug, temporary)) kept++;
             truncate(kept);
         }
         seals.removeIf(cell -> level.hasChunkAt(cell) && level.getBlockState(cell).isAir());
         temporary.removeIf(cell -> level.hasChunkAt(cell) && level.getBlockState(cell).isAir());
         if (plug != null && level.hasChunkAt(plug) && level.getBlockState(plug).isAir()) plug = null;
         return stands.size();
-    }
-
-    /** The place on the route (the entrance is 0, the stands follow) he stands at or beside, as the expedition finds it; 0 also when none is near, as then the whole stairs are judged. */
-    private int routeNear(BlockPos here) {
-        int best = 0;
-        double bestDistance = NEAR_STAND;
-        for (int i = 0; i <= stands.size(); i++) {
-            double distance = (i == 0 ? entrance : stands.get(i - 1)).distSqr(here);
-            if (distance <= bestDistance) { best = i; bestDistance = distance; }
-        }
-        return best;
-    }
-
-    private boolean columnOpen(ServerLevel level, BlockPos stand) {
-        for (BlockPos cell : CompanionShaftPlan.column(stand)) if (!level.hasChunkAt(cell) || !CompanionShaftPlan.open(level, cell) && !temporary.contains(cell)) return false;
-        return true;
-    }
-
-    /** The stand's column is open, or closed only by his own plug (a retreat leaves it; the next step takes it out) or a temporary block, and a floor holds under it. */
-    private boolean closed(ServerLevel level, BlockPos stand, BlockPos previous) {
-        if (!level.hasChunkAt(stand)) return false;
-        BlockPos floor = stand.below();
-        if (!level.getBlockState(floor).isFaceSturdy(level, floor, Direction.UP)) return true;
-        // A stand level with the one before it is the base of a tunnel, which is two cells high.
-        List<BlockPos> column = stand.getY() == previous.getY() ? List.of(stand, stand.above()) : CompanionShaftPlan.column(stand);
-        for (BlockPos cell : column) {
-            if (!CompanionShaftPlan.open(level, cell) && !cell.equals(plug) && !temporary.contains(cell)) return true;
-        }
-        return false;
     }
 
     public void save(CompoundTag tag) {
