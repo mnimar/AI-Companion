@@ -70,8 +70,8 @@ public final class CompanionGoalCharcoalTests {
     /** At night the least of the kit is enough, as before: he does not stand on the surface among the monsters for the sake of more torches. */
     @GameTest(template = "marathon_cave", batch = "goal_charcoal_night", timeoutTicks = 6000)
     public static void atNightHeGoesDownWithoutWaitingForTheCharcoal(GameTestHelper h) {
-        Rig r = rig(h, true, new ItemStack(Items.IRON_PICKAXE), new ItemStack(Items.STONE_SWORD), new ItemStack(Items.BREAD, 8), new ItemStack(Items.TORCH, 8),
-                new ItemStack(Items.OAK_LOG, 11), new ItemStack(Items.STICK, 16), new ItemStack(Items.COBBLESTONE, 32), new ItemStack(Items.CRAFTING_TABLE), new ItemStack(Items.FURNACE),
+        Rig r = rig(h, true, new ItemStack(Items.IRON_PICKAXE), new ItemStack(Items.STONE_SWORD), new ItemStack(Items.BREAD, 8), new ItemStack(Items.TORCH, 12),
+                new ItemStack(Items.OAK_LOG, 8), new ItemStack(Items.COAL), new ItemStack(Items.STICK, 16), new ItemStack(Items.COBBLESTONE, 32), new ItemStack(Items.CRAFTING_TABLE), new ItemStack(Items.FURNACE),
                 new ItemStack(Items.STONE_PICKAXE), new ItemStack(Items.STONE_PICKAXE), new ItemStack(Items.STONE_PICKAXE));
         CompanionEntity c = r.c();
         h.assertTrue(CompanionEvents.executeAction(r.p(), "smelt_items", "charcoal", 8).success(), "Smelt order not accepted");
