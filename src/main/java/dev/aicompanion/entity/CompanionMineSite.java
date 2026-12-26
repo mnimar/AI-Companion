@@ -299,6 +299,7 @@ public final class CompanionMineSite {
 
     public void clear() {
         entrance = null;
+        deep.clear();
         above.clear();
         dug.clear();
         origin = null;
@@ -317,7 +318,6 @@ public final class CompanionMineSite {
         temporary.clear();
         refused.clear();
         forbidden.clear();
-        deep.clear();
     }
 
     public BlockPos entrance() { return entrance; }
