@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.ToIntFunction;
 import java.util.stream.Collectors;
@@ -31,8 +32,6 @@ public final class CompanionRoad {
     private static final String DRAGON_GOAL = "defeat_ender_dragon";
     /** More stages than this are not listed: the nearest two and the last two stand for them. */
     private static final int LISTED = 3;
-    /** Eyes for the twelve frames. */
-    private static final int EYES = 12;
     /** After the greeting; and how long he may be away or in a fight before the reminder is no longer worth saying. */
     private static final int BACK_DELAY_TICKS = 20 * 10, BACK_LIMIT_TICKS = 20 * 60 * 5;
     /** Players back after a long absence, and the game time the goal they stopped at is to be named from. */
@@ -97,11 +96,14 @@ public final class CompanionRoad {
         if (!to.isEmpty() && to.equals(here)) return "Так мы уже здесь.";
         // Seen the stronghold, not the End: the eyes not in the bags may be in the frames, which nobody here has counted.
         if (!to.equals(NETHER) && got(player, "story/follow_ender_eye") && !got(player, "story/enter_the_end")
-                && have(facts, player, Items.ENDER_EYE) < EYES) return ASK_MODEL;
+                && have(facts, player, Items.ENDER_EYE) < CompanionMilestones.FRAMES) return ASK_MODEL;
         boolean mine = goal != null && goal.playbook.equals(DRAGON_GOAL);
         // No diamonds were to be had: iron will do for the road too, whatever goal has found that out.
         boolean fallback = goal != null && goal.fallback;
-        List<Milestone> ahead = ahead(mine ? goal.book().milestones() : CompanionPlaybooks.of(DRAGON_GOAL, 0).milestones(), fallback, facts, player, here, to);
+        // As in the goal: the eyes to spare are for finding the stronghold, and are not asked for once it is found.
+        int eyes = CompanionMilestones.eyesWanted(got(player, "story/follow_ender_eye") ? Set.of("trip:stronghold") : Set.of());
+        List<Milestone> ahead = ahead(mine ? goal.book().milestones()
+                : CompanionPlaybooks.of(DRAGON_GOAL, 0).milestones().stream().map(stage -> stage.wanting(eyes)).toList(), fallback, facts, player, here, to);
         if (to.isEmpty()) return next(ahead, fallback) + offer(ahead.getFirst(), goal, to, facts);
         String place = to.equals(NETHER) ? "Для Незера" : to.equals(END) ? "Для Края" : "Для дракона";
         if (ahead.isEmpty()) return place + " всё готово. Веди, я с тобой.";
@@ -144,16 +146,17 @@ public final class CompanionRoad {
         if (stage.satisfied(facts, fallback, all)) return true;
         ToIntFunction<Item> have = item -> have(facts, player, item);
         return switch (stage.kind()) {
-            case STOCK -> have.applyAsInt(stage.item()) >= stage.count();
+            case STOCK -> have.applyAsInt(stage.item()) >= stage.count() || stage.item() == Items.OBSIDIAN && CompanionMilestones.rodsForFrames(have, all);
             case BOW -> have.applyAsInt(Items.BOW) > 0 && have.applyAsInt(Items.ARROW) >= stage.count();
-            case PORTAL -> CompanionMilestones.lacking(have, Items.BLAZE_ROD) == 0;
-            case TRIP -> stage.item() != null && CompanionMilestones.lacking(have, stage.item()) == 0 || got(player, switch (stage.key()) {
+            // As in the goal: the way to the Nether is for the frames only, the spare is no reason to go.
+            case PORTAL -> CompanionMilestones.rodsForFrames(have, all);
+            case TRIP -> stage.item() != null && CompanionMilestones.rodsForFrames(have, all) || got(player, switch (stage.key()) {
                 case "trip:nether" -> "story/enter_the_nether";
                 case "trip:fortress" -> "nether/find_fortress";
                 case "trip:stronghold" -> "story/follow_ender_eye";
                 default -> "story/enter_the_end";
             });
-            case PREY -> CompanionMilestones.lacking(have, stage.item()) == 0;
+            case PREY -> CompanionMilestones.toGet(have, stage.item(), stage.count()) == 0;
             case EYES -> have.applyAsInt(Items.ENDER_EYE) >= stage.count();
             case PIECE, MATERIALS, FOOD, EXPEDITION, DRAGON -> false;
         };

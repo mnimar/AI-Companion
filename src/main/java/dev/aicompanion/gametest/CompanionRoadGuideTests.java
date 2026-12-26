@@ -200,6 +200,30 @@ public final class CompanionRoadGuideTests {
         h.succeed();
     }
 
+    /** Eyes for the frames without the spare: no way to the Nether is asked for; the spare is, till the stronghold is found. */
+    @GameTest(template = "tall_tree", batch = "road_guide", timeoutTicks = 100)
+    public static void eyesForTheFramesAloneNeedNoWayToTheNether(GameTestHelper h) {
+        Rig r = rig(h);
+        geared(r.c);
+        List<ItemStack> kit = List.of(new ItemStack(Items.COOKED_BEEF, 16), new ItemStack(Items.COBBLESTONE, 64), new ItemStack(Items.FLINT_AND_STEEL),
+                new ItemStack(Items.WATER_BUCKET), new ItemStack(Items.BOW), new ItemStack(Items.ARROW, 64));
+        for (int i = 0; i < kit.size(); i++) r.c.setItem(2 + i, kit.get(i));
+        r.p.getInventory().add(new ItemStack(Items.ENDER_EYE, 12));
+        // Away from him: the goal's own count is of the two side by side, the road's is of both bags anywhere.
+        r.p.moveTo(r.p.getX() + 40, r.p.getY(), r.p.getZ());
+        String spare = r.ask("road end");
+        for (String done : List.of("поход в Незер", "крепость Незера", "портал в Незер", "обсидиан"))
+            h.assertTrue(!spare.contains(done), "«" + done + "» for the spare: " + spare);
+        h.assertTrue(spare.contains("15 очей") || spare.contains("стержней"), "The spare is not asked for: " + spare);
+        earn(h, r.p, "story/follow_ender_eye");
+        for (String asked : List.of("road", "road end", "road dragon")) {
+            String said = r.ask(asked);
+            for (String done : List.of("очей", "стержн", "жемчу", "обсидиан", "Незер"))
+                h.assertTrue(!said.contains(done), "«" + done + "» with the stronghold found and the frames' eyes in the bag, «" + asked + "»: " + said);
+        }
+        h.succeed();
+    }
+
     /** At a step made together neither the answer nor the next day's reminder asks for «продолжай». */
     @GameTest(template = "tall_tree", batch = "road_guide", timeoutTicks = 500)
     public static void aStepMadeTogetherAsksToBeLed(GameTestHelper h) {
