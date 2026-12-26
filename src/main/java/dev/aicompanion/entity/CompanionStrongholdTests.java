@@ -173,6 +173,51 @@ public final class CompanionStrongholdTests {
         h.succeedWhen(() -> arrived(h, c, id));
     }
 
+    /**
+     * The sea over the place and a desert round it (game 26.12: an island of sand right over the portal's room): he leads to sand far
+     * enough from the water and cuts down through sand and sandstone, the sea left where it is.
+     */
+    @GameTest(template = "large_search", skyAccess = true, timeoutTicks = 8000)
+    public static void underTheSeaOffADesertShoreHeDigsFromDryLand(GameTestHelper h) {
+        CompanionEntity c = ready(h, 1);
+        for (int x = X0; x <= X1; x++) for (int z = Z0; z <= Z1; z++) for (int y = TOP - 6; y <= TOP; y++) {
+            boolean rim = x == X0 || x == X1 || z == Z0 || z == Z1;
+            Block block = y > TOP - 3 ? x < 40 && !rim ? Blocks.WATER : Blocks.SAND : Blocks.SANDSTONE;
+            set(h, x, y, z, block);
+        }
+        BlockPos in = h.absolutePos(new BlockPos(43, TOP + 1, LINE));
+        c.teleportTo(in.getX() + .5, in.getY(), in.getZ() + .5);
+        c.work.course.memory.found(h.getLevel(), c.work.course.under.place, true);
+        long water = water(h);
+        long id = lead(h, c, "stronghold");
+        h.succeedWhen(() -> {
+            arrived(h, c, id);
+            h.assertTrue(water(h) >= water, "The sea ran into his way: " + water(h) + " of " + water);
+        });
+    }
+
+    /** Nowhere to begin anywhere about (a pad of planks high up): he says what ground he needs, not the same words over again. */
+    @GameTest(template = "large_search", skyAccess = true, timeoutTicks = 1500)
+    public static void withNowhereToDigHeSaysSo(GameTestHelper h) {
+        CompanionEntity c = ready(h, 1);
+        for (int x = 20; x <= 28; x++) for (int z = LINE - 4; z <= LINE + 4; z++) set(h, x, TOP + 40, z, Blocks.OAK_PLANKS);
+        BlockPos in = h.absolutePos(new BlockPos(24, TOP + 41, LINE));
+        c.teleportTo(in.getX() + .5, in.getY(), in.getZ() + .5);
+        c.work.course.memory.found(h.getLevel(), c.work.course.under.place, true);
+        long id = lead(h, c, "stronghold");
+        h.succeedWhen(() -> {
+            CompanionActionResult result = finished(h, c, id);
+            h.assertTrue(!result.success() && result.message().contains("копать неоткуда"), result.message());
+        });
+    }
+
+    private static long water(GameTestHelper h) {
+        long n = 0;
+        for (int x = X0; x <= X1; x++) for (int z = Z0; z <= Z1; z++) for (int y = TOP - 2; y <= TOP; y++)
+            if (h.getLevel().getBlockState(h.absolutePos(new BlockPos(x, y, z))).is(Blocks.WATER)) n++;
+        return n;
+    }
+
     /** The portal's room far off, its ground not loaded: said so, not «no way to it». */
     @GameTest(template = "large_search", skyAccess = true, timeoutTicks = 1500)
     public static void aPortalRoomNotLoadedYetIsSaidSo(GameTestHelper h) {
