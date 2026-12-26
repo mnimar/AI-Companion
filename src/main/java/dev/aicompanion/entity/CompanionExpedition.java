@@ -314,7 +314,7 @@ final class CompanionExpedition {
         if (level.dimension() != Level.OVERWORLD || mine.exists() && !mine.buried() && CompanionShaftPlan.noDepth(level, mine.entrance())) { end(Ending.BLOCKED, level.dimension() != Level.OVERWORLD ? "Шахту копаю только в Верхнем мире." : CompanionShaftPlan.NO_DEPTH); return; }
         BlockPos here = owner.blockPosition();
         joining = joinedBelow = false;
-        CompanionExpeditionIron.begin(w, level, surfaceOnly);
+        CompanionExpeditionIron.begin(w, surfaceOnly);
         if (CompanionExpeditionIron.entranceTooDeep(w) && leaveForSurface(level, "Железа так глубоко почти нет.", false)) return;
         // Nothing to dig with and nothing to make a pickaxe of: the walk down his stairs would end at their foot with the climb back.
         // Not in a pit under the ground (a restarted mine's entrance is the pit itself): there the climb for wood is the way, and ending here would repeat for ever.

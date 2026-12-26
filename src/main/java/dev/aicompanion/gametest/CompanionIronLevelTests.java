@@ -150,6 +150,18 @@ public final class CompanionIronLevelTests {
         h.succeedWhen(() -> got(h, s.c));
     }
 
+    /** Tunnels hang on the foot: stairs going on down leave them, as after an iron trip's tunnels higher up. */
+    @GameTest(template = "marathon_cave", timeoutTicks = 100)
+    public static void stairsGoingOnDownLeaveTheTunnelsOfAHigherFoot(GameTestHelper h) {
+        var site = rig(h).mineSite();
+        BlockPos entrance = h.absolutePos(new BlockPos(CENTER, GROUND, CENTER));
+        site.start(entrance, net.minecraft.core.Direction.NORTH);
+        site.openTunnel(net.minecraft.core.Direction.WEST);
+        site.reached(entrance.north().below());
+        h.assertTrue(site.tunnels().isEmpty(), "Tunnels of the old foot kept: " + site.tunnels().size());
+        h.succeed();
+    }
+
     private static BlockPos step(GameTestHelper h, List<BlockPos> stairs) {
         return stairs.stream().filter(stand -> stand.getY() == absolute(h, IRON_AT)).findFirst().orElseThrow();
     }

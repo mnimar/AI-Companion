@@ -35,9 +35,9 @@ final class CompanionExpeditionIron {
         return trip(w) && mine.exists() && mine.origin() != null && mine.entrance().getY() < low && mine.origin().getY() >= low;
     }
 
-    /** A step after diamonds gets the stairs below back; where none are kept, tunnels of a higher foot are forgotten before the stairs go on. */
-    static void begin(CompanionWork w, ServerLevel level, boolean surfaceOnly) {
-        if (!trip(w) && !surfaceOnly) w.mine.takeBack(CompanionShaftPlan.targetFeetY(level.getMinBuildHeight()));
+    /** A step after diamonds gets the stairs put aside below back. */
+    static void begin(CompanionWork w, boolean surfaceOnly) {
+        if (!trip(w) && !surfaceOnly) w.mine.takeBack();
     }
 
     /** The first stand of the mine at iron's level or below with stairs going down from it (not the flat of a base moved on); -1 when none. */

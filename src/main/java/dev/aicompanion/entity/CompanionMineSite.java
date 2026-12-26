@@ -335,6 +335,8 @@ public final class CompanionMineSite {
 
     public void reached(BlockPos stand) {
         if (entrance == null || stands.size() >= MAX_STANDS || stand.equals(foot())) return;
+        // The stairs going on down leave the tunnels of a higher foot behind (an iron trip's, say).
+        if (stand.getY() < foot().getY()) tunnels.clear();
         stands.add(stand.immutable());
         opened++;
     }
@@ -364,7 +366,7 @@ public final class CompanionMineSite {
     private final CompanionMineDeep deep = new CompanionMineDeep();
     public CompanionMineDeep deep() { return deep; }
     void putAside(int count) { deep.putAside(stands, tunnels, count); }
-    void takeBack(int depth) { if (!deep.putBack(stands, tunnels) && entrance != null && foot().getY() > depth) tunnels.clear(); }
+    void takeBack() { deep.putBack(stands, tunnels); }
 
     /** The foot or the head of a cell of a tunnel off the stairs' foot. */
     boolean inTunnel(BlockPos pos) {
